@@ -1,0 +1,80 @@
+# Known kinds of log lines, recognized by regular expressions in the spirit of Grok. A pattern matches a line if any
+# of its regex alternatives does; regexes are TOML literal strings, so backslashes are the regex's own.
+
+# Findings, most decisive first: the first one that matches is the main finding.
+
+[[findings]]
+name = "out_of_memory"
+regex = ['java\.lang\.OutOfMemoryError']
+meaning = "an executor ran out of memory"
+
+[[findings]]
+name = "empty_input"
+regex = ['no object matches']
+meaning = "the external source delivered no file for the day"
+
+[[findings]]
+name = "source_timeout"
+regex = ['timed out']
+meaning = "the external source did not answer"
+
+[[findings]]
+name = "job_aborted"
+regex = ['Job aborted']
+meaning = "Spark aborted the job"
+
+[[findings]]
+name = "zero_rows_written"
+regex = ['wrote 0 rows']
+meaning = "the run succeeded but wrote an empty partition"
+
+# Routine lines that every run prints: counted, never reported as findings.
+
+[[noise]]
+name = "deprecated_configuration"
+regex = ['configuration key .* (has been )?deprecated']
+meaning = "a deprecated configuration key, in every run"
+
+[[noise]]
+name = "retried_task"
+regex = ['Lost task .* retrying', 'retrying read']
+meaning = "a task or a read retried after a preemption, routine on shared clusters"
+
+[[noise]]
+name = "python_deprecation_warning"
+regex = ['\b\w*(?:Deprecation|Future)Warning\b']
+meaning = "a Python deprecation warning, printed by every run"
+
+[[noise]]
+name = "lineage_tracking_disabled"
+regex = ['Data lineage tracking is disabled']
+meaning = "the orchestrator has no lineage reader registered, in every run"
+
+[[noise]]
+name = "orchestrator_template_rendering"
+regex = ['Exception rendering Jinja template', 'Error rendering templates in \w+ listener']
+meaning = "a template rendering failure of the orchestrator's own metadata, in every run"
+
+[[noise]]
+name = "dbt_boilerplate"
+regex = [
+  'Running with dbt=',
+  'dbt is deprecated',
+  'Registered adapter',
+  'Found \d+ models',
+  'Concurrency: \d+ threads',
+  'Tmp dir root location',
+  'Running command:',
+  'Command output:',
+  'Command exited with return code',
+]
+meaning = "the banner and bookkeeping lines of every dbt invocation"
+
+[[noise]]
+name = "cosmos_boilerplate"
+regex = [
+  '\{(?:local|config|project|graph)\.py:\d+\} (?:INFO|WARNING) - ',
+  'not AIP-60 compliant',
+  'Asset \(Dataset\) URIs validation rules changed',
+]
+meaning = "bookkeeping of the dbt-in-Airflow integration: project cloning, dataset URIs, inlets and outlets"

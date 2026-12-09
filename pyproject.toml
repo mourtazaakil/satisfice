@@ -1,0 +1,110 @@
+[project]
+name = "satisfice"
+version = "0.1.0.dev0"
+description = "An expert MCP server that makes AI agents triage data incidents like an experienced data engineer, with a benchmark to measure it."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "mourtazaakil" }]
+requires-python = ">=3.12"
+keywords = ["mcp", "agents", "llm", "data-observability", "data-engineering", "lineage"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
+]
+dependencies = ["mcp>=2.3,<3", "psycopg[binary]>=3.2,<4", "pydantic>=2.12,<3"]
+
+[project.optional-dependencies]
+# Exports the spans the MCP SDK emits for every tool call, and the HTTP and SQL calls of the live adapter, with
+# `opentelemetry-instrument satisfice-mcp`. The HTTP exporter avoids the grpcio wheels of the gRPC one.
+otel = [
+  "opentelemetry-distro>=0.55b0",
+  "opentelemetry-exporter-otlp-proto-http>=1.34",
+  "opentelemetry-instrumentation-psycopg>=0.55b0",
+  "opentelemetry-instrumentation-urllib>=0.55b0",
+]
+
+[project.urls]
+Repository = "https://github.com/mourtazaakil/satisfice"
+
+[project.scripts]
+satisfice-mcp = "satisfice.__main__:main"
+
+[dependency-groups]
+dev = ["anyio>=4.9", "mypy>=1.18", "pre-commit>=4", "pytest>=8.4", "ruff>=0.16"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+# The package alone: its tests need the benchmark, and the platform and CI files are not needed to build it.
+include = ["/src", "/README.md", "/LICENSE", "/NOTICE"]
+
+[tool.uv]
+# The uv that wrote uv.lock; CI installs the same one.
+required-version = ">=0.11,<0.12"
+
+[tool.ruff]
+line-length = 120
+# The platform runs in its own Airflow image and is frozen: agents of the benchmark read its DAG code, so any change,
+# even of style, changes what was measured.
+extend-exclude = ["infra"]
+# Also when pre-commit passes the files explicitly.
+force-exclude = true
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+  "A",    # builtins shadowing
+  "ANN",  # annotations
+  "B",    # bugbear
+  "C4",   # comprehensions
+  "D",    # docstrings
+  "E",    # pycodestyle
+  "F",    # pyflakes
+  "FBT",  # boolean traps
+  "I",    # imports
+  "N",    # naming
+  "PIE",  # misc
+  "PL",   # pylint, including magic values
+  "PT",   # pytest style
+  "RET",  # returns
+  "RUF",  # ruff
+  "SIM",  # simplify
+  "TID",  # tidy imports
+  "UP",   # pyupgrade
+  "W",    # warnings
+]
+ignore = [
+  "D105",    # magic methods document themselves
+  "D107",    # __init__ is documented on the class
+  "PLR0913", # tool functions mirror the arguments of the MCP tools they implement
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "PLR2004"]
+
+[tool.mypy]
+strict = true
+warn_unreachable = true
+files = ["src", "tests", "bench"]
+
+[tool.pytest.ini_options]
+addopts = ["--strict-markers", "--strict-config"]
+filterwarnings = ["error"]
+pythonpath = ["bench"]  # the benchmark scripts, which are not a package
+testpaths = ["tests"]
+xfail_strict = true

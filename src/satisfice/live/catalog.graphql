@@ -1,0 +1,12 @@
+query catalog($platform: String!, $count: Int!) {
+  searchAcrossEntities(input: {types: [DATASET], query: "*", start: 0, count: $count,
+    orFilters: [{and: [{field: "platform", values: [$platform]}]}]}) {
+    searchResults { entity { urn ... on Dataset {
+      tags { tags { tag { urn } } }
+      ownership { owners { owner { ... on CorpGroup { name } ... on CorpUser { username } } } }
+      upstream: lineage(input: {direction: UPSTREAM, start: 0, count: 100}) {
+        relationships { type entity { urn } }
+      }
+    } } }
+  }
+}

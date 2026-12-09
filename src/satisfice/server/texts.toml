@@ -1,0 +1,100 @@
+# What the agent reads: the instructions of the server, the descriptions of its tools and the prose of its answers.
+# Placeholders follow str.format: {name}, {name!r}, {instant:%H:%M}, {ratio:.0%}.
+
+[server]
+instructions = """\
+Data observability for a data platform, as an experienced data engineer would triage it. Start every \
+investigation with get_overview on the datasets of the alert. Go one level deeper only when an answer says so, \
+and stop when it says there is nothing to investigate."""
+
+[tools.get_overview]
+description = '''
+Level 0. Checks whether anything is wrong with the latest partition of some datasets, in one call.
+
+Start every investigation here. Returns only the problematic datasets, with what is wrong. If they are healthy
+themselves, it also checks everything upstream of them, since a metric can be wrong because an input is, and
+returns the anomalous upstream datasets only. If there are none anywhere, stop: the answer explains the failed
+assertions that raised a false alarm.
+'''
+
+[tools.get_dataset_health]
+description = '''
+Level 1. Returns the health of the latest partition of some datasets, dimension by dimension.
+
+Gives the facts behind get_overview: landing time against the deadline, row count against the median of the
+previous partitions, latest run. Use it to examine a few datasets, not to scan the platform.
+'''
+
+[tools.get_root_cause]
+description = '''
+Level 1. Walks the lineage upstream of a problematic dataset and returns where its anomalies start.
+
+The walk follows anomalous datasets only; healthy branches are pruned. A root cause is an anomalous dataset
+none of whose inputs is anomalous. Call get_execution_log_analysis on its latest run to learn why. On a healthy
+dataset it checks the whole upstream instead, and returns the anomalous upstream datasets, if any.
+'''
+
+[tools.get_blast_radius]
+description = '''
+Level 1. Returns the datasets computed, directly or not, from a dataset: those its incident reaches.
+
+Every downstream dataset consumes the damaged data, whether or not its own checks noticed it. By default only
+the high-criticality ones are returned, with their owners, to notify.
+'''
+
+[tools.get_execution_log_analysis]
+description = '''
+Level 2. Explains a run from its log: the main finding, the errors it raised, and the routine noise ignored.
+
+The errors are the actual exceptions and error lines of the log, extracted whether or not a known pattern
+matches them.
+
+The log itself is never returned. With progressive unlocking, only the runs of datasets that a level 1
+answer flagged can be analyzed.
+'''
+
+[tools.request_deeper_access]
+description = '''
+Pages the on-call data engineer when the other tools cannot answer a question the investigation needs.
+
+Use it only when the funnel is not enough. It does not open raw access: a human answers.
+'''
+
+[next_step]
+stop = "Nothing to investigate: every dataset is on time, complete, and its last run succeeded. Stop here."
+healthy_upstream = "{dataset} and its upstream are healthy. {stop}"
+root_cause = "Call get_root_cause on a problematic dataset to find where its anomalies start."
+upstream = """\
+The datasets themselves look healthy, but their upstream is not: a wrong value can come from a damaged \
+input. Call get_root_cause on {datasets} to find where the anomalies start."""
+log_analysis = """\
+Call get_execution_log_analysis on the latest run of each root cause, \
+then get_blast_radius on the root cause."""
+escalated = """\
+The on-call data engineer was paged with your justification. Conclude with what you established, \
+and state what you could not verify."""
+
+[errors]
+unknown_dataset = "unknown dataset {name!r}; dataset names look like core.fact_clicks"
+unknown_run = "unknown run {run_id!r}; run identifiers appear in get_root_cause and get_dataset_health answers"
+locked_run = """\
+run {run_id!r} writes {output}, which no answer flagged as problematic. Logs are read last, for \
+the datasets the lineage points to: call get_root_cause on the dataset of the alert first."""
+empty_justification = "justification must say what you need and why the other tools cannot tell you"
+
+[log_analysis]
+unexplained_error = "the run logged an error that no known pattern explains"
+
+[anomalies]
+not_landed = "not landed, {late} min past the {deadline:%H:%M} deadline"
+landed_late = "landed at {landed_at:%H:%M}, {late} min after the {deadline:%H:%M} deadline"
+row_count = "{rows} rows, {deviation:.0%} {direction} the median of the previous partitions ({median:.0f})"
+not_run = "not run: the orchestrator held it back because a task upstream failed"
+failed_run = "attempt {attempt} failed, no retry succeeded"
+
+[false_alarms]
+completed_since = "failed at {evaluated_at:%H:%M}, but the partition is now complete"
+before_deadline = """\
+evaluated at {evaluated_at:%H:%M}, before the {deadline:%H:%M} deadline; \
+the partition landed at {landed_at:%H:%M}, on time"""
+on_time = "evaluated at {evaluated_at:%H:%M}; the partition is on time and complete"

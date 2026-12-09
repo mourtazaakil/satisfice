@@ -1,0 +1,71 @@
+{
+ "instructions": "Data observability for a data platform, as an experienced data engineer would triage it. Start every investigation with get_overview on the datasets of the alert. Go one level deeper only when an answer says so, and stop when it says there is nothing to investigate.",
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": null,
+    "readOnlyHint": true,
+    "title": null
+   },
+   "description": "Level 0. Checks whether anything is wrong with the latest partition of some datasets, in one call.\n\nStart every investigation here. Returns only the problematic datasets, with what is wrong. If they are healthy\nthemselves, it also checks everything upstream of them, since a metric can be wrong because an input is, and\nreturns the anomalous upstream datasets only. If there are none anywhere, stop: the answer explains the failed\nassertions that raised a false alarm.\n",
+   "name": "get_overview"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": null,
+    "readOnlyHint": true,
+    "title": null
+   },
+   "description": "Level 1. Returns the health of the latest partition of some datasets, dimension by dimension.\n\nGives the facts behind get_overview: landing time against the deadline, row count against the median of the\nprevious partitions, latest run. Use it to examine a few datasets, not to scan the platform.\n",
+   "name": "get_dataset_health"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": null,
+    "readOnlyHint": true,
+    "title": null
+   },
+   "description": "Level 1. Walks the lineage upstream of a problematic dataset and returns where its anomalies start.\n\nThe walk follows anomalous datasets only; healthy branches are pruned. A root cause is an anomalous dataset\nnone of whose inputs is anomalous. Call get_execution_log_analysis on its latest run to learn why. On a healthy\ndataset it checks the whole upstream instead, and returns the anomalous upstream datasets, if any.\n",
+   "name": "get_root_cause"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": null,
+    "readOnlyHint": true,
+    "title": null
+   },
+   "description": "Level 1. Returns the datasets computed, directly or not, from a dataset: those its incident reaches.\n\nEvery downstream dataset consumes the damaged data, whether or not its own checks noticed it. By default only\nthe high-criticality ones are returned, with their owners, to notify.\n",
+   "name": "get_blast_radius"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": null,
+    "readOnlyHint": true,
+    "title": null
+   },
+   "description": "Level 2. Explains a run from its log: the main finding, the errors it raised, and the routine noise ignored.\n\nThe errors are the actual exceptions and error lines of the log, extracted whether or not a known pattern\nmatches them.\n\nThe log itself is never returned. With progressive unlocking, only the runs of datasets that a level 1\nanswer flagged can be analyzed.\n",
+   "name": "get_execution_log_analysis"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null,
+    "readOnlyHint": false,
+    "title": null
+   },
+   "description": "Pages the on-call data engineer when the other tools cannot answer a question the investigation needs.\n\nUse it only when the funnel is not enough. It does not open raw access: a human answers.\n",
+   "name": "request_deeper_access"
+  }
+ ]
+}
