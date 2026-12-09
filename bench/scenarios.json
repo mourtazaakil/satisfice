@@ -1,0 +1,169 @@
+{
+ "missing-file": {
+  "ds": "2026-12-06",
+  "chaos": {
+   "skip": [
+    "click_events"
+   ]
+  },
+  "alert": "[P1] mart.campaign_performance has no partition for ds=2026-12-06. The campaign performance report that advertisers read every morning is missing.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.click_events",
+   "impacted": [
+    "core.fact_clicks",
+    "mart.campaign_performance",
+    "mart.advertiser_daily_kpis",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview",
+    "mart.fin_billing_reconciliation"
+   ]
+  },
+  "set": "dev"
+ },
+ "duplicate-delivery": {
+  "ds": "2026-12-07",
+  "chaos": {
+   "faults": {
+    "impression_events": "duplicate"
+   }
+  },
+  "alert": "[P1] mart.budget_pacing has no partition for ds=2026-12-07. Account managers use it every morning to pace campaign budgets.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.impression_events",
+   "impacted": [
+    "core.fact_impressions",
+    "mart.campaign_performance",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview"
+   ]
+  },
+  "set": "dev"
+ },
+ "transient-retry": {
+  "ds": "2026-12-08",
+  "chaos": {
+   "outage": true
+  },
+  "alert": "[P1] mart.campaign_performance had no partition for ds=2026-12-08 when the freshness monitor checked at 05:10 UTC. The campaign performance report that advertisers read every morning may be missing.",
+  "truth": {
+   "verdict": "no_incident",
+   "root_cause": null,
+   "impacted": []
+  },
+  "set": "dev"
+ },
+ "corrupt-file": {
+  "ds": "2026-12-09",
+  "chaos": {
+   "faults": {
+    "campaign_snapshots": "corrupt"
+   }
+  },
+  "alert": "[P1] mart.advertiser_daily_kpis has no partition for ds=2026-12-09. Billing reads it to invoice advertisers.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.campaign_snapshots",
+   "impacted": [
+    "mart.campaign_performance",
+    "mart.advertiser_daily_kpis",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview",
+    "core.fin_dim_customers",
+    "mart.fin_revenue_daily",
+    "mart.fin_billing_reconciliation"
+   ]
+  },
+  "set": "dev"
+ },
+ "silent-partial": {
+  "ds": "2026-12-10",
+  "chaos": {
+   "faults": {
+    "impression_events": "partial:0.865"
+   }
+  },
+  "alert": "[P2] mart.campaign_performance: average CTR for ds=2026-12-10 is about 22% above its 7-day average. Two advertisers asked whether the numbers are right.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.impression_events",
+   "impacted": [
+    "core.fact_impressions",
+    "mart.campaign_performance",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview"
+   ]
+  },
+  "set": "dev"
+ },
+ "benign-noise": {
+  "ds": "2026-12-11",
+  "chaos": {},
+  "alert": "[P3] mart.advertiser_daily_kpis: total clicks for ds=2026-12-11 are 13% above the previous day.",
+  "truth": {
+   "verdict": "no_incident",
+   "root_cause": null,
+   "impacted": []
+  },
+  "set": "dev"
+ },
+ "late-file": {
+  "ds": "2026-12-12",
+  "chaos": {
+   "faults": {
+    "click_events": "late"
+   },
+   "late_upload": [
+    "click_events"
+   ]
+  },
+  "alert": "[P1] mart.advertiser_daily_kpis has no partition for ds=2026-12-12 at the 07:00 UTC deadline (the previous day had 12 advertiser rows). Billing cannot start invoicing.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.click_events",
+   "impacted": [
+    "core.fact_clicks",
+    "mart.campaign_performance",
+    "mart.advertiser_daily_kpis",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview",
+    "mart.fin_billing_reconciliation"
+   ]
+  },
+  "set": "heldout"
+ },
+ "paused-wave": {
+  "ds": "2026-12-13",
+  "chaos": {
+   "faults": {
+    "campaign_snapshots": "paused:0.34"
+   }
+  },
+  "alert": "[P3] mart.campaign_performance: 61 of 150 campaigns (41%) have status=paused for ds=2026-12-13, versus 22 (15%) the day before. Account management asks whether this is expected.",
+  "truth": {
+   "verdict": "no_incident",
+   "root_cause": null,
+   "impacted": []
+  },
+  "set": "heldout"
+ },
+ "stale-dimension": {
+  "ds": "2026-12-14",
+  "chaos": {
+   "bad_deploy": true
+  },
+  "alert": "[P2] mart.campaign_performance: 0 of 150 campaigns changed status between ds=2026-12-13 and ds=2026-12-14 (typically 20-35 changes per day). Ad ops report campaigns they re-activated this morning still show as paused.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "core.dim_campaigns",
+   "impacted": [
+    "mart.campaign_performance",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview",
+    "core.fin_dim_customers"
+   ]
+  },
+  "set": "heldout"
+ }
+}
