@@ -1,0 +1,231 @@
+# Trimmed DataHub v1.9.0 quickstart (GMS + frontend + OpenSearch + Kafka + MySQL).
+# Derived from docker/quickstart/docker-compose.quickstart-profile.yml @ v1.9.0.
+# Images pulled via mirror.gcr.io (Docker Hub rate limits). No datahub-actions.
+# Every credential below is a local demo default, most of them the upstream quickstart's own, overridable by the
+# environment or an .env file next to this one (UI login: datahub/datahub). GMS runs without authentication and ports
+# are published on all interfaces, so never run this stack on a shared host.
+name: datahub
+
+x-gms-env: &gms-env
+  DATAHUB_BASE_PATH: /
+  DATAHUB_GMS_BASE_PATH: /
+  DATAHUB_SYSTEM_CLIENT_SECRET: ${DATAHUB_SYSTEM_CLIENT_SECRET:-JohnSnowKnowsNothing}  # local demo default
+  DATAHUB_TOKEN_SERVICE_SALT: ${DATAHUB_TOKEN_SERVICE_SALT:-satisfice-local-demo-salt}  # local demo default
+  DATAHUB_TOKEN_SERVICE_SIGNING_KEY: ${DATAHUB_TOKEN_SERVICE_SIGNING_KEY:-satisfice-local-demo-signing-key-0123456789}
+  EBEAN_DATASOURCE_DRIVER: com.mysql.jdbc.Driver
+  EBEAN_DATASOURCE_HOST: mysql:3306
+  EBEAN_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-datahub}  # local demo default
+  EBEAN_DATASOURCE_URL: jdbc:mysql://mysql:3306/datahub?verifyServerCertificate=false&useSSL=true&useUnicode=yes&characterEncoding=UTF-8&rewriteBatchedStatements=true&enabledTLSProtocols=TLSv1.2
+  EBEAN_DATASOURCE_USERNAME: root
+  ELASTICSEARCH_HOST: search
+  ELASTICSEARCH_IMPLEMENTATION: opensearch
+  ELASTICSEARCH_INDEX_BUILDER_MAPPINGS_REINDEX: 'true'
+  ELASTICSEARCH_INDEX_BUILDER_SETTINGS_REINDEX: 'true'
+  ELASTICSEARCH_INDEX_REFRESH_INTERVAL_TIMESERIES_SECONDS: '3'
+  ELASTICSEARCH_INDEX_REFRESH_INTERVAL_USAGE_SECONDS: '3'
+  ELASTICSEARCH_PORT: '9200'
+  ELASTICSEARCH_PROTOCOL: http
+  ELASTICSEARCH_USE_SSL: 'false'
+  ENTITY_REGISTRY_CONFIG_PATH: /datahub/datahub-gms/resources/entity-registry.yml
+  ENTITY_VERSIONING_ENABLED: 'true'
+  GRAPH_SERVICE_IMPL: elasticsearch
+  KAFKA_BOOTSTRAP_SERVER: broker:29092
+  KAFKA_SCHEMAREGISTRY_URL: http://datahub-gms:8080/schema-registry/api/
+  LOG_AGGREGATOR_ENDPOINT: ''
+  SCHEMA_REGISTRY_TYPE: INTERNAL
+  VIEW_AUTHORIZATION_ENABLED: 'false'
+  ZDU_STAGE_10: 'true'
+  ZDU_STAGE_20: 'true'
+
+services:
+  system-update:
+    image: mirror.gcr.io/acryldata/datahub-upgrade:${DATAHUB_VERSION:-v1.9.0}
+    command: ["-u", "SystemUpdate"]
+    hostname: datahub-system-update
+    environment:
+      <<: *gms-env
+      BACKFILL_BROWSE_PATHS_V2: 'true'
+      CREATE_USER: 'false'
+      DATAHUB_GMS_HOST: datahub-gms
+      DATAHUB_GMS_PORT: '8080'
+      DATAHUB_PRECREATE_TOPICS: 'true'
+      DATAHUB_SQL_SETUP_ENABLED: 'true'
+      ELASTICSEARCH_BUILD_INDICES_CLONE_INDICES: 'false'
+      ELASTICSEARCH_INDEX_BUILDER_REFRESH_INTERVAL_SECONDS: '3'
+      PARTITIONS: '3'
+      REPROCESS_DEFAULT_BROWSE_PATHS_V2: 'false'
+      SCHEMA_REGISTRY_SYSTEM_UPDATE: 'true'
+      SPRING_KAFKA_PROPERTIES_AUTO_REGISTER_SCHEMAS: 'true'
+      SPRING_KAFKA_PROPERTIES_USE_LATEST_VERSION: 'true'
+      USE_CONFLUENT_SCHEMA_REGISTRY: 'false'
+    depends_on:
+      kafka-broker: {condition: service_healthy}
+      mysql: {condition: service_healthy}
+      opensearch: {condition: service_healthy}
+
+  datahub-gms:
+    image: mirror.gcr.io/acryldata/datahub-gms:${DATAHUB_VERSION:-v1.9.0}
+    hostname: datahub-gms
+    environment:
+      <<: *gms-env
+      ALTERNATE_MCP_VALIDATION: 'true'
+      CONFIG_ENTITY_REGISTRY_USE_OPTIMIZED_LOADING: 'true'
+      DATAHUB_OBJECT_STORAGE_URI: file:///tmp/datahub-object-storage
+      DATAHUB_SERVER_TYPE: quickstart
+      DATAHUB_TELEMETRY_ENABLED: 'false'
+      DEV_TOOLING_ENABLED: 'false'
+      ELASTICSEARCH_LIMIT_RESULTS_STRICT: 'true'
+      ENTITY_SERVICE_ENABLE_RETENTION: 'true'
+      ES_BULK_REFRESH_POLICY: NONE
+      EXTRACT_JAR_ENABLED: 'true'
+      GMS_LIFECYCLE_TIMEOUT: 65s
+      GRAPH_SERVICE_DIFF_MODE_ENABLED: 'true'
+      JAVA_OPTS: -Xms1g -Xmx1g
+      MAE_CONSUMER_ENABLED: 'true'
+      MCE_CONSUMER_ENABLED: 'true'
+      MCL_CONSUMER_BATCH_ENABLED: 'true'
+      MCP_CONSUMER_BATCH_ENABLED: 'true'
+      # Auth is OFF for GMS in the quickstart profile: REST + GraphQL need no token.
+      METADATA_SERVICE_AUTH_ENABLED: 'false'
+      PE_CONSUMER_ENABLED: 'true'
+      POLICY_CACHE_REFRESH_INTERVAL_SECONDS: '120'
+      SEARCH_BAR_API_VARIANT: SEARCH_ACROSS_ENTITIES
+      SERVER_SHUTDOWN_MODE: immediate
+      SHOW_HAS_SIBLINGS_FILTER: 'true'
+      STRICT_URN_VALIDATION_ENABLED: 'true'
+      THEME_V2_DEFAULT: 'true'
+      UI_INGESTION_ENABLED: 'true'
+      UI_INGESTION_DEFAULT_CLI_VERSION: ${UI_INGESTION_DEFAULT_CLI_VERSION:-1.9.0.3}
+      USAGE_AGGREGATION_ENABLED: 'true'
+    networks: [default, satisfice]
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sS --fail http://datahub-gms:8080/health"]
+      timeout: 5s
+      interval: 5s
+      retries: 5
+      start_period: 1m30s
+    depends_on:
+      system-update: {condition: service_completed_successfully}
+    mem_limit: 2g
+
+  frontend:
+    image: mirror.gcr.io/acryldata/datahub-frontend-react:${DATAHUB_VERSION:-v1.9.0}
+    hostname: datahub-frontend-react
+    environment:
+      DATAHUB_APP_VERSION: ${DATAHUB_VERSION:-v1.9.0}
+      DATAHUB_BASE_PATH: /
+      DATAHUB_GMS_BASE_PATH: /
+      DATAHUB_GMS_HOST: datahub-gms
+      DATAHUB_GMS_PORT: '8080'
+      DATAHUB_PLAY_MEM_BUFFER_SIZE: 10MB
+      DATAHUB_SECRET: ${DATAHUB_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      DATAHUB_SYSTEM_CLIENT_SECRET: ${DATAHUB_SYSTEM_CLIENT_SECRET:-JohnSnowKnowsNothing}  # local demo default
+      DATAHUB_TRACKING_TOPIC: DataHubUsageEvent_v1
+      ELASTIC_CLIENT_HOST: search
+      ELASTIC_CLIENT_PORT: '9200'
+      KAFKA_BOOTSTRAP_SERVER: broker:29092
+      LOG_AGGREGATOR_ENDPOINT: ''
+      PLAY_HTTP_CONTEXT: /
+      THEME_V2_DEFAULT: 'true'
+      JAVA_OPTS: -Xms512m -Xmx512m -Dhttp.port=9002 -Dconfig.file=datahub-frontend/conf/application.conf -Djava.security.auth.login.config=datahub-frontend/conf/jaas.conf -Dlogback.configurationFile=datahub-frontend/conf/logback.xml -Dlogback.debug=false -Dpidfile.path=/dev/null
+    networks: [default, satisfice]
+    ports:
+      - "9002:9002"
+    depends_on:
+      system-update: {condition: service_completed_successfully}
+
+  kafka-broker:
+    image: mirror.gcr.io/confluentinc/cp-kafka:8.2.2
+    hostname: broker
+    command:
+      - /bin/bash
+      - -c
+      - |
+        file_path="/var/lib/kafka/data/clusterID"
+        if [ ! -f "$$file_path" ]; then
+           /bin/kafka-storage random-uuid > $$file_path
+           kafka-storage format --ignore-formatted -t $$(cat "$$file_path") -c /etc/kafka/kafka.properties
+        fi
+        export CLUSTER_ID=$$(cat "$$file_path")
+        /etc/confluent/docker/run
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: BROKER://broker:29092,EXTERNAL://localhost:9092
+      KAFKA_BROKER_ID: '1'
+      KAFKA_CONFLUENT_SUPPORT_METRICS_ENABLE: 'false'
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker:39092
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+      KAFKA_INTER_BROKER_LISTENER_NAME: BROKER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: BROKER://broker:29092,EXTERNAL://broker:9092,CONTROLLER://broker:39092
+      KAFKA_LOG4J_LOGGERS: org.apache.kafka.image.loader.MetadataLoader=WARN
+      KAFKA_MAX_MESSAGE_BYTES: '5242880'
+      KAFKA_MESSAGE_MAX_BYTES: '5242880'
+      KAFKA_NODE_ID: '1'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
+      KAFKA_PROCESS_ROLES: controller, broker
+      KAFKA_ZOOKEEPER_CONNECT: null
+    volumes:
+      - broker:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server broker:29092 >/dev/null 2>&1"]
+      timeout: 10s
+      interval: 5s
+      retries: 12
+      start_period: 1m0s
+
+  mysql:
+    image: mirror.gcr.io/library/mysql:8.2
+    hostname: mysql
+    restart: on-failure
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+      - --default-authentication-plugin=caching_sha2_password
+    environment:
+      MYSQL_DATABASE: datahub
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-datahub}  # local demo default
+      MYSQL_ROOT_HOST: '%'
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-datahub}  # local demo default
+      MYSQL_USER: datahub
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h mysql -u $$MYSQL_USER --password=$$MYSQL_PASSWORD"]
+      timeout: 10s
+      interval: 2s
+      retries: 5
+      start_period: 20s
+
+  opensearch:
+    image: mirror.gcr.io/opensearchproject/opensearch:2.19.3
+    hostname: search
+    environment:
+      DISABLE_SECURITY_PLUGIN: 'true'
+      OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g -Dlog4j2.formatMsgNoLookups=true
+      discovery.type: single-node
+    volumes:
+      - osdata:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sS --fail \"http://search:9200/_cluster/health?wait_for_status=yellow&timeout=0s\""]
+      timeout: 15s
+      interval: 5s
+      retries: 10
+      start_period: 1m0s
+
+networks:
+  default:
+    name: datahub_network
+  satisfice:
+    external: true
+
+volumes:
+  broker:
+    name: datahub_broker
+  mysqldata:
+    name: datahub_mysqldata
+  osdata:
+    name: datahub_osdata

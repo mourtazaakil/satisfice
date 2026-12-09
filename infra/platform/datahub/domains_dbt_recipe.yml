@@ -1,0 +1,31 @@
+# DataHub dbt ingestion of the domains project (dbt_domains/). Same conventions as dbt_recipe.yml. The platform tables
+# it reads as dbt sources (platform_core.*, platform_mart.*) resolve to the same dataset URNs (warehouse.<schema>.<table>)
+# as the models of the platform project, which makes lineage cross the two projects.
+source:
+  type: dbt
+  config:
+    manifest_path: "${DBT_PUBLISH_TARGET}/manifest.json"
+    catalog_path: "${DBT_PUBLISH_TARGET}/catalog.json"
+    run_results_path: "${DBT_PUBLISH_TARGET}/run_results.json"
+    target_platform: postgres
+    include_column_lineage: false
+    enable_meta_mapping: true
+    tag_prefix: ""
+    node_name_pattern:                 # tables of the platform project are emitted by its own ingestion, not by this one
+      deny: ["^source\\.domains\\.platform_.*"]
+    meta_mapping:
+      owner:
+        match: ".*"
+        operation: add_owner
+        config:
+          owner_type: group
+          owner_category: TECHNICAL_OWNER
+      criticality:
+        match: "^(high|medium|low)$"
+        operation: add_tag
+        config:
+          tag: "criticality:{{ $match }}"
+sink:
+  type: datahub-rest
+  config:
+    server: "${DATAHUB_GMS_URL:-http://datahub-gms:8080}"

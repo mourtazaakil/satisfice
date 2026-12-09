@@ -1,0 +1,136 @@
+# Local demo platform: MinIO (partner drops) -> Airflow ingestion -> Postgres warehouse <- dbt (Cosmos), catalogued in
+# DataHub (infra/datahub). Every credential below is a local demo default, overridable from the environment or an
+# `.env` file next to this file; ports are published on all interfaces, so never run this stack on a shared host.
+# Postgres keeps the password of its first start: changing WAREHOUSE_PASSWORD later needs `down -v`.
+name: platform
+
+x-airflow: &airflow
+  build:
+    context: .
+    network: host
+  image: platform-airflow:local
+  networks: [default, satisfice]
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__PARALLELISM: "4"  # concurrent tasks; bounds memory on a small machine
+    AIRFLOW__SCHEDULER__ALLOW_TRIGGER_IN_FUTURE: "True"  # days are triggered by logical date, ahead of the wall clock
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${WAREHOUSE_USER:-platform}:${WAREHOUSE_PASSWORD:-whpass2026}@platform-postgres:5432/airflow
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+    AIRFLOW__CORE__DAGBAG_IMPORT_TIMEOUT: "120"  # headroom over the 30 s default: DAG files import Cosmos and the DataHub plugin
+    AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"  # effective configuration readable in the UI; acceptable for a local demo only
+    # Webserver sized for several agents querying the REST API at once: 4 gunicorn workers, no periodic worker refresh
+    # (it spawns extra workers, a memory spike) and a 300 s timeout for slow log and task-instance queries.
+    # The webserver gets a 3g memory limit for the same reason (see airflow-webserver below).
+    AIRFLOW__WEBSERVER__WORKERS: "4"
+    AIRFLOW__WEBSERVER__WORKER_REFRESH_BATCH_SIZE: "0"
+    AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "300"
+    # Warehouse and MinIO access, read by the ingestion code, the dbt profiles and the DataHub postgres recipe
+    WAREHOUSE_HOST: platform-postgres
+    WAREHOUSE_PORT: "5432"
+    WAREHOUSE_USER: ${WAREHOUSE_USER:-platform}
+    WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD:-whpass2026}  # local demo default
+    WAREHOUSE_DB: warehouse
+    MINIO_ENDPOINT: http://platform-minio:9000
+    MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}  # local demo default
+    MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}  # local demo default
+    PARTNER_BUCKET: partner-drops
+    DBT_PROJECT_DIR: /opt/airflow/dbt
+    DBT_DOMAINS_PROJECT_DIR: /opt/airflow/dbt_domains
+    DBT_EXECUTABLE: /home/airflow/dbt-venv/bin/dbt
+    # DataHub: the Airflow plugin reads connection datahub_rest_default, the recipes read DATAHUB_GMS_URL
+    DATAHUB_GMS_URL: http://datahub-gms:8080
+    AIRFLOW_CONN_DATAHUB_REST_DEFAULT: '{"conn_type": "datahub-rest", "host": "http://datahub-gms:8080"}'
+    AIRFLOW__DATAHUB__ENABLED: "true"
+    AIRFLOW__DATAHUB__CONN_ID: datahub_rest_default
+    AIRFLOW__DATAHUB__ENABLE_EXTRACTORS: "true"
+    AIRFLOW__DATAHUB__CAPTURE_EXECUTIONS: "true"
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./dbt:/opt/airflow/dbt
+    - ./dbt_domains:/opt/airflow/dbt_domains
+    - ./datahub:/opt/airflow/datahub
+    - airflow-logs:/opt/airflow/logs
+  depends_on:
+    platform-postgres: {condition: service_healthy}
+    platform-minio: {condition: service_started}
+  mem_limit: 2g
+
+services:
+  platform-postgres:
+    image: mirror.gcr.io/library/postgres:16
+    container_name: platform-postgres
+    networks: [default, satisfice]
+    environment:
+      POSTGRES_USER: ${WAREHOUSE_USER:-platform}
+      POSTGRES_PASSWORD: ${WAREHOUSE_PASSWORD:-whpass2026}  # local demo default
+      POSTGRES_DB: warehouse
+    ports: ["5433:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d warehouse"]
+      interval: 5s
+      retries: 20
+    mem_limit: 768m
+
+  platform-minio:
+    image: mirror.gcr.io/chainguard/minio:latest
+    container_name: platform-minio
+    networks: [default, satisfice]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}  # local demo default
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}  # local demo default
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+    mem_limit: 512m
+
+  airflow-init:
+    <<: *airflow
+    container_name: platform-airflow-init
+    # Migrates the metadata DB, creates the UI/REST admin user (local demo default admin/admin; `|| true` because the
+    # user already exists on every start after the first) and parses both dbt projects: Cosmos builds the task groups from
+    # the manifests, so this must rerun (`docker compose up -d airflow-init`) after a dbt project changes.
+    command: >
+      bash -c "airflow db migrate &&
+      airflow users create --username ${AIRFLOW_ADMIN_USER:-admin} --password ${AIRFLOW_ADMIN_PASSWORD:-admin} --firstname a --lastname b --role Admin --email admin@example.com || true;
+      mkdir -p /opt/airflow/dbt/target &&
+      /home/airflow/dbt-venv/bin/dbt parse --project-dir /opt/airflow/dbt --profiles-dir /opt/airflow/dbt --target-path /opt/airflow/dbt/target --log-path /tmp/dbtlogs &&
+      mkdir -p /opt/airflow/dbt_domains/target &&
+      /home/airflow/dbt-venv/bin/dbt parse --project-dir /opt/airflow/dbt_domains --profiles-dir /opt/airflow/dbt_domains --target-path /opt/airflow/dbt_domains/target --log-path /tmp/dbtlogs"
+    restart: "no"
+
+  airflow-scheduler:
+    <<: *airflow
+    container_name: platform-airflow-scheduler
+    command: scheduler
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+      platform-postgres: {condition: service_healthy}
+      platform-minio: {condition: service_started}
+    restart: unless-stopped
+
+  airflow-webserver:
+    <<: *airflow
+    container_name: platform-airflow-webserver
+    command: webserver
+    ports: ["8081:8080"]
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+      platform-postgres: {condition: service_healthy}
+      platform-minio: {condition: service_started}
+    restart: unless-stopped
+    mem_limit: 3g  # 4 gunicorn workers under concurrent agent load need more than the 2g of the other Airflow services
+
+volumes:
+  pgdata:
+  minio-data:
+  airflow-logs:
+
+networks:
+  satisfice:
+    external: true

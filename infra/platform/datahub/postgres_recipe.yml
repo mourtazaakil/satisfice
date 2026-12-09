@@ -1,0 +1,18 @@
+# DataHub postgres ingestion of the warehouse: tables of the four layers with their row counts. Run by publish_metadata.sh.
+source:
+  type: postgres
+  config:
+    host_port: "${WAREHOUSE_HOST}:${WAREHOUSE_PORT}"
+    database: "${WAREHOUSE_DB}"
+    username: "${WAREHOUSE_USER}"
+    password: "${WAREHOUSE_PASSWORD}"
+    schema_pattern:
+      allow: ["^raw$", "^staging$", "^core$", "^mart$"]
+    include_views: false
+    profiling:
+      enabled: true
+      profile_table_level_only: true   # row counts only
+sink:
+  type: datahub-rest
+  config:
+    server: "${DATAHUB_GMS_URL:-http://datahub-gms:8080}"

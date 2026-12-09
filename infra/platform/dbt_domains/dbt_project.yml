@@ -1,0 +1,18 @@
+name: domains
+version: "1.0"
+config-version: 2
+profile: domains
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+target-path: target
+vars:
+  ds: "1970-01-01"   # placeholder for `dbt parse`; every run and test passes the day with --vars
+models:
+  domains:
+    +materialized: incremental
+    +incremental_strategy: append       # partition replaced via delete in pre_hook (works even when the new partition is empty)
+    +pre_hook: "{{ delete_ds_partition() }}"
+    staging: {+schema: staging}
+    core: {+schema: core}
+    mart: {+schema: mart}

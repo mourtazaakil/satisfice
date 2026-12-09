@@ -1,0 +1,11 @@
+version: 2
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: click_events
+        meta: {owner: data-foundations, criticality: medium, deadline_utc: "02:30"}
+      - name: impression_events
+        meta: {owner: data-foundations, criticality: medium, deadline_utc: "02:30"}
+      - name: campaign_snapshots
+        meta: {owner: data-foundations, criticality: medium, deadline_utc: "02:30"}

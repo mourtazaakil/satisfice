@@ -1,0 +1,665 @@
+version: 2
+models:
+  - name: fin_invoices
+    description: "Invoices issued by the billing system, typed and cleaned."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: invoice_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_credit_notes
+    description: "Credit notes issued by the billing system."
+    meta: {owner: finance-data, criticality: low, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: credit_note_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_payments
+    description: "Payments received, extracted from the settled invoices of the billing system."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: payment_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_advertiser_billing_kpis
+    description: "Delivered click spend per advertiser, read from the ads platform mart (other dbt project)."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_opportunities
+    description: "Opportunities modified on the day, as extracted from the CRM."
+    meta: {owner: revops-analytics, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: opp_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_stage_changes
+    description: "Opportunities that changed stage on the day."
+    meta: {owner: revops-analytics, criticality: low, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: opp_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_advertisers
+    description: "Advertisers known to the ads platform with their campaign portfolio (read from core.dim_campaigns of the platform project)."
+    meta: {owner: revops-analytics, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_stock_levels
+    description: "Warehouse stock snapshot per sku and warehouse."
+    meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: stock_key
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_purchase_orders
+    description: "Purchase order lines placed with suppliers on the day."
+    meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: po_line_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_email_events
+    description: "Raw email engagement events (sent, open, click, bounce, unsubscribe)."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_email_sends
+    description: "Emails sent."
+    meta: {owner: growth-analytics, criticality: low, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: send_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_email_engagement
+    description: "Opens and clicks on emails."
+    meta: {owner: growth-analytics, criticality: low, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_click_activity
+    description: "Paid clicks per ad campaign, read from core.fact_clicks of the platform project."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_impression_activity
+    description: "Paid impressions per ad campaign, read from core.fact_impressions of the platform project."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_campaign_catalog
+    description: "Ad campaigns with status and budget, read from core.dim_campaigns of the platform project."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_fact_invoices
+    description: "One row per invoice with settlement flags."
+    meta: {owner: finance-data, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: invoice_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_fact_payments
+    description: "One row per payment with days-to-pay against the invoice."
+    meta: {owner: finance-data, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: payment_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_fact_credit_notes
+    description: "One row per credit note."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: credit_note_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_dim_customers
+    description: "Billing customers (advertisers) with the day's billing totals and campaign portfolio."
+    meta: {owner: finance-data, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: customer_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_ar_position
+    description: "Accounts receivable per customer: open invoices net of credit notes issued the same day."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_fact_opportunities
+    description: "One row per opportunity touched on the day with pipeline flags and weighted value."
+    meta: {owner: revops-analytics, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: opp_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_fact_stage_changes
+    description: "One row per stage transition of the day."
+    meta: {owner: revops-analytics, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: opp_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_dim_accounts
+    description: "CRM accounts (advertisers) with open pipeline."
+    meta: {owner: revops-analytics, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: account_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_dim_sales_reps
+    description: "Sales representatives with the day's activity."
+    meta: {owner: revops-analytics, criticality: low, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: rep_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_fact_stock_snapshot
+    description: "Stock position per sku and warehouse with availability and value."
+    meta: {owner: supply-chain-data, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: stock_key
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_fact_purchase_orders
+    description: "Purchase order lines with outstanding quantities and lateness."
+    meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: po_line_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_dim_skus
+    description: "Sku dimension derived from the stock snapshot."
+    meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: sku
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_dim_warehouses
+    description: "Warehouse dimension with stocked sku count and stock value."
+    meta: {owner: supply-chain-data, criticality: low, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: warehouse_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_dim_suppliers
+    description: "Suppliers with the day's order activity."
+    meta: {owner: supply-chain-data, criticality: low, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: supplier_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_fact_email_events
+    description: "One row per email event with engagement flags."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_dim_email_campaigns
+    description: "Email campaigns with the advertiser and ad campaign they promote."
+    meta: {owner: growth-analytics, criticality: low, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: email_campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_fact_campaign_activity
+    description: "Paid activity per ad campaign: impressions, clicks and cost joined with the campaign catalog."
+    meta: {owner: growth-analytics, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_fact_contact_engagement
+    description: "Email engagement per contact."
+    meta: {owner: growth-analytics, criticality: low, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: contact_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_revenue_daily
+    description: "Daily billed revenue per advertiser net of credit notes."
+    meta: {owner: finance-data, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_billing_reconciliation
+    description: "Billed net amount against delivered click spend of the ads platform, per advertiser."
+    meta: {owner: finance-data, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_cash_collection
+    description: "Payments received per method with days to pay."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: payment_method
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_ar_aging_7d
+    description: "Open receivables per advertiser over the last 7 days of invoices, by age bucket."
+    meta: {owner: finance-data, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fin_customer_billing_7d
+    description: "Rolling 7-day gross billing per customer."
+    meta: {owner: finance-data, criticality: low, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_pipeline_summary
+    description: "Pipeline by stage for the opportunities touched on the day."
+    meta: {owner: revops-analytics, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: stage
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_rep_scorecard
+    description: "Sales rep scorecard of the day."
+    meta: {owner: revops-analytics, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: rep_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_account_health
+    description: "Account health: open pipeline, campaign activity and receivables exposure."
+    meta: {owner: revops-analytics, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: account_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: crm_stage_velocity
+    description: "Stage transitions of the day with counts and value."
+    meta: {owner: revops-analytics, criticality: low, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: transition
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_stock_coverage
+    description: "Stock position and reorder pressure per warehouse."
+    meta: {owner: supply-chain-data, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: warehouse_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_low_stock_alerts
+    description: "Sku/warehouse positions at or below their reorder point."
+    meta: {owner: supply-chain-data, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: stock_key
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_supplier_performance
+    description: "Supplier order volume and fill rate."
+    meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: supplier_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: inv_open_po_by_category
+    description: "Outstanding purchase order value per sku category."
+    meta: {owner: supply-chain-data, criticality: low, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: category
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_email_performance
+    description: "Email campaign funnel: sends, open and click rates, bounces and unsubscribes."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: email_campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_segment_engagement
+    description: "Engagement per audience segment."
+    meta: {owner: growth-analytics, criticality: low, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: segment
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_channel_roi
+    description: "Paid ad clicks versus email clicks per advertiser."
+    meta: {owner: growth-analytics, criticality: medium, deadline_utc: "08:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_campaign_overview
+    description: "Ad campaign overview with the email campaigns promoting each campaign."
+    meta: {owner: growth-analytics, criticality: high, deadline_utc: "08:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: mkt_top_engaged_contacts
+    description: "The 100 most engaged contacts of the day."
+    meta: {owner: growth-analytics, criticality: low, deadline_utc: "08:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: contact_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null

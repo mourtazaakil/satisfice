@@ -1,0 +1,122 @@
+version: 2
+models:
+  - name: clicks
+    meta: {owner: data-foundations, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: click_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: impressions
+    meta: {owner: data-foundations, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: impression_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: campaign_history
+    meta: {owner: data-foundations, criticality: medium, deadline_utc: "03:30"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fact_clicks
+    meta: {owner: analytics, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: click_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: fact_impressions
+    meta: {owner: analytics, criticality: high, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: impression_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: dim_campaigns
+    meta: {owner: analytics, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: agg_clicks_by_campaign
+    meta: {owner: analytics, criticality: medium, deadline_utc: "05:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: campaign_performance
+    meta: {owner: ads-platform, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: advertiser_daily_kpis
+    meta: {owner: billing, criticality: high, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: advertiser_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null
+  - name: budget_pacing
+    meta: {owner: ads-platform, criticality: medium, deadline_utc: "07:00"}
+    data_tests:
+      - row_count_within_median
+    columns:
+      - name: campaign_id
+        data_tests:
+          - not_null: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+          - unique: {config: {where: "ds = '{{ var(\"ds\") }}'::date"}}
+      - name: ds
+        data_tests:
+          - not_null

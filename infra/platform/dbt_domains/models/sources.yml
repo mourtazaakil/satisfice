@@ -1,0 +1,29 @@
+version: 2
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: billing_invoices
+        meta: {owner: finance-data, criticality: medium, deadline_utc: "02:30"}
+      - name: crm_opportunities
+        meta: {owner: revops-analytics, criticality: medium, deadline_utc: "02:30"}
+      - name: stock_levels
+        meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "02:30"}
+      - name: purchase_orders
+        meta: {owner: supply-chain-data, criticality: medium, deadline_utc: "02:30"}
+      - name: email_events
+        meta: {owner: growth-analytics, criticality: medium, deadline_utc: "02:30"}
+  - name: platform_core
+    schema: core
+    tables:
+      - name: dim_campaigns
+        meta: {owner: analytics, criticality: medium, deadline_utc: "05:00"}
+      - name: fact_clicks
+        meta: {owner: analytics, criticality: high, deadline_utc: "05:00"}
+      - name: fact_impressions
+        meta: {owner: analytics, criticality: high, deadline_utc: "05:00"}
+  - name: platform_mart
+    schema: mart
+    tables:
+      - name: advertiser_daily_kpis
+        meta: {owner: billing, criticality: high, deadline_utc: "07:00"}
