@@ -52,6 +52,19 @@ N_CAMPAIGNS, N_ADVERTISERS = 150, 12
 COUNTRIES = ["DE", "FR", "NL", "ES", "IT", "PL", "SE"]
 DEVICES = ["mobile", "desktop", "tablet"]
 CORRUPT_SHARE = 0.1  # share of "N/A" budgets in a corrupt snapshot
+RESEND_HOUR = 18  # the email tool sends its "resend to non-openers" batch in the evening, after the day's opens
+RESEND_SPREAD_SECONDS = 3600  # the batch goes out over one hour
+# Fault kinds that rewrite columns only some sources have -> the sources they apply to (the others apply to any source).
+FAULT_SOURCES = {
+    "corrupt": {"campaign_snapshots"},  # daily_budget_eur
+    "paused": {"campaign_snapshots"},  # status
+    "vat_included": {"billing_invoices"},  # net_amount_eur, vat_eur
+    "resend": {"email_events"},  # email_campaign_id, event_type
+    "upper_ids": {"click_events", "impression_events", "campaign_snapshots"},  # campaign_id
+}
+FILE_FAULTS = {"duplicate", "late"}  # applied by drop() to the delivered files, not to the rows
+FIXED_FAULTS = FILE_FAULTS | {"corrupt", "vat_included", "upper_ids"}  # kinds without a fraction
+FRACTION_FAULTS = {"partial", "paused", "resend"}  # kinds written KIND:F, with 0 < F <= 1
 
 
 def rng_for(*parts: object, seed: int = 0) -> np.random.Generator:
@@ -357,6 +370,32 @@ def corrupt(df: pd.DataFrame, ds: str, seed: int) -> pd.DataFrame:
     return df
 
 
+def vat_included(df: pd.DataFrame) -> pd.DataFrame:
+    """Returns ``df`` with ``net_amount_eur`` holding the gross amount (net + VAT); ``vat_eur`` stays right."""
+    df = df.copy()
+    df["net_amount_eur"] = (df["net_amount_eur"] + df["vat_eur"]).round(2)
+    return df
+
+
+def resend(df: pd.DataFrame, ds: str, fraction: float, seed: int) -> pd.DataFrame:
+    """Returns ``df`` plus the evening resend of one email campaign to ``fraction`` of the recipients who did not open.
+
+    The resends are new ``sent`` events (new ids, sent at ``RESEND_HOUR``) for recipients first sent to before then.
+    """
+    r = rng_for("resend", ds, seed=seed)
+    campaign = r.choice(sorted(df["email_campaign_id"].unique()))
+    events = df[df["email_campaign_id"] == campaign]
+    batch_time = pd.to_datetime(ds) + pd.Timedelta(hours=RESEND_HOUR)
+    openers = set(events.loc[events["event_type"].isin(["open", "click"]), "contact_id"])
+    first = events[(events["event_type"] == "sent") & (events["event_time"] < batch_time)]
+    first = first[~first["contact_id"].isin(openers)].drop_duplicates("contact_id")
+    again = first[r.random(len(first)) < fraction].copy()
+    again["event_id"] = [f"evt-{ds}-{i:06d}" for i in range(len(df), len(df) + len(again))]
+    again["event_time"] = batch_time + pd.to_timedelta(r.integers(0, RESEND_SPREAD_SECONDS, len(again)), unit="s")
+    log.info("resend: %s sent again to %d recipients", campaign, len(again))
+    return pd.concat([df, again], ignore_index=True)
+
+
 def parts(df: pd.DataFrame, source: str) -> Iterable[tuple[int, pd.DataFrame]]:
     """Splits ``df`` into the numbered parts the partner delivers for ``source``."""
     bounds = np.linspace(0, len(df), VOLUME[source][1] + 1).astype(int)
@@ -399,6 +438,12 @@ def apply_fault(df: pd.DataFrame, source: str, ds: str, fault: str | None, seed:
         case "corrupt":
             df = corrupt(df, ds, seed)
             log.warning("partner fault corrupt: %s has unparseable values", source)
+        case "vat_included":  # a release of the billing export writes gross amounts in the net column
+            df = vat_included(df)
+        case "resend":  # a legitimate second send, not a duplicate: new event ids, a later time
+            df = resend(df, ds, float(fraction), seed)
+        case "upper_ids":  # a new export format: same campaigns, identifiers in upper case
+            df = df.assign(campaign_id=df["campaign_id"].str.upper())
         case "duplicate" | "late":  # file-level faults, applied by drop()
             pass
         case _:
@@ -432,18 +477,19 @@ def drop(
 
 
 def parse_fault(value: str) -> tuple[str, str]:
-    """Parses ``SOURCE=KIND``, where KIND is duplicate, corrupt, late, partial:F or paused:F with 0 < F <= 1."""
+    """Parses ``SOURCE=KIND``; KIND is one of ``FIXED_FAULTS`` or ``FRACTION_FAULTS``:F with 0 < F <= 1."""
     source, _, kind = value.partition("=")
     name, _, fraction = kind.partition(":")
     try:
-        valid = source in SOURCES and (
-            kind in {"duplicate", "corrupt", "late"} or (name in {"partial", "paused"} and 0 < float(fraction) <= 1)
-        )
+        valid = source in SOURCES and (kind in FIXED_FAULTS or (name in FRACTION_FAULTS and 0 < float(fraction) <= 1))
     except ValueError:
         valid = False
     if not valid:
+        kinds = "|".join([*sorted(FIXED_FAULTS), *(f"{k}:F" for k in sorted(FRACTION_FAULTS))])
+        raise argparse.ArgumentTypeError(f"expected SOURCE={kinds} with a known source, got {value!r}")
+    if source not in FAULT_SOURCES.get(name, {source}):
         raise argparse.ArgumentTypeError(
-            f"expected SOURCE=duplicate|corrupt|late|partial:F|paused:F with a known source, got {value!r}"
+            f"fault {name} applies to {', '.join(sorted(FAULT_SOURCES[name]))}, not to {source} (got {value!r})"
         )
     return source, kind
 
@@ -460,7 +506,7 @@ def main() -> None:
         default=[],
         type=parse_fault,
         metavar="SOURCE=KIND",
-        help="KIND: duplicate|corrupt|late|partial:F|paused:F",
+        help=f"KIND: {'|'.join(sorted(FIXED_FAULTS))} or {'|'.join(sorted(FRACTION_FAULTS))}:F",
     )
     parser.add_argument("--deliver-late", action="append", default=[], choices=SOURCES, help="upload withheld parts")
     parser.add_argument("--group", choices=list(GROUPS), default="platform", help="sources to drop (one group per DAG)")

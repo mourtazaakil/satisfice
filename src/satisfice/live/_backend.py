@@ -3,28 +3,39 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from types import MappingProxyType
 from typing import Final
 
 from satisfice.live._config import LiveConfig
-from satisfice.live._sources import FAILED, NOT_RUN_STATES, SUCCESS, Airflow, DataHub, TaskInstance, row_counts
+from satisfice.live._sources import (
+    FAILED,
+    NOT_RUN_STATES,
+    SUCCESS,
+    Airflow,
+    DataHub,
+    TaskInstance,
+    row_counts,
+    unchanged_shares,
+)
 from satisfice.model import AssertionResult, AssertionStatus, Dataset, Partition, Run, RunStatus
 
 RUN_TASK_SUFFIX: Final = ".run"
 TEST_TASK_SUFFIX: Final = ".test"
 """Suffixes of the tasks that build a dbt model and test it, as astronomer-cosmos names them."""
 TESTS_ASSERTION: Final = "dbt_tests"
+CONTENT_HISTORY_DAYS: Final = 8
+"""Days compared row by row before the latest one: a week of history, and the day before it as its baseline."""
 
 
 class LiveBackend:
     """A snapshot of a real platform, read from DataHub, the warehouse and Airflow when created.
 
-    Everything but logs is read once, by the constructor; logs are read from Airflow on demand. Runs are built
-    lazily and cached, so an instance is not thread-safe.
+    Everything but logs and row comparisons is read once, by the constructor; logs are read from Airflow, and rows
+    compared in the warehouse, on demand. Runs and comparisons are cached, so an instance is not thread-safe.
 
     Timeliness cannot be judged on a platform whose history was replayed in a backfill: :meth:`deadline` returns
-    ``None``, and the expert server judges completeness and execution only. A dataset that no configured DAG is known
+    ``None``, and the expert server judges the other dimensions only. A dataset that no configured DAG is known
     to produce has no runs: its partitions are what the warehouse holds, so its completeness is still judged.
     """
 
@@ -72,6 +83,7 @@ class LiveBackend:
         self._partitions = self._read_partitions()
         self._runs: dict[str, Run] = {}
         self._outputs: dict[str, str] = {}
+        self._unchanged: dict[str, Mapping[date, float]] = {}
 
     @property
     def now(self) -> datetime:
@@ -110,6 +122,15 @@ class LiveBackend:
         """Returns the partitions of every day the DAG that writes the dataset ran for, oldest first."""
         self.dataset(name)
         return self._partitions[name]
+
+    def unchanged_shares(self, name: str) -> Mapping[date, float]:
+        """Returns the shares of unchanged rows of the latest partitions, read from the warehouse once, on demand."""
+        self.dataset(name)
+        if name not in self._unchanged:
+            first = self._latest_ds - timedelta(days=CONTENT_HISTORY_DAYS)
+            shares = unchanged_shares(self._config.warehouse_dsn, name, first, self._latest_ds)
+            self._unchanged[name] = MappingProxyType(shares)
+        return self._unchanged[name]
 
     def runs_for(self, name: str, ds: date) -> tuple[Run, ...]:
         """Returns the attempts of the task that writes a dataset, for one day."""

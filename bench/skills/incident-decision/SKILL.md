@@ -10,8 +10,9 @@ Typical budget: 3 to 7 calls. Never call the same tool twice with the same argum
 
 ## What the tools see
 - Health has dimensions: **completeness** (row count vs the median of earlier partitions, deviation > 20% is
-  anomalous, otherwise normal), **execution** (latest attempt failed, or *not run* because something upstream
-  failed) and timeliness. Judge the data as it is now.
+  anomalous, otherwise normal), **content** (share of rows changed since the previous partition, halved or
+  worse against its usual share: the table stopped changing, it is stale), **execution** (latest attempt failed,
+  or *not run* because something upstream failed) and timeliness. Judge the data as it is now.
 - A failed first attempt with a successful retry is **healthy**.
 - Row counts do not show every kind of damage: a dataset can look normal in shape and still be wrong in values.
 - dbt tests (`dbt_tests`) run right after each model is built. When a test fails, the models fed by that dataset
@@ -24,7 +25,7 @@ Typical budget: 3 to 7 calls. Never call the same tool twice with the same argum
    - Only failed tests listed and no anomaly anywhere -> go to "Normal shape, suspect values".
    - STOP -> step 4.
 2. `get_root_cause`. A root is an anomalous dataset with no anomalous input. Check its anomaly:
-   - a failed run, or a row count off the median -> this is the root cause.
+   - a failed run, a row count off the median, or a content anomaly -> this is the root cause.
    - only "not run" -> not a cause by itself: look at the direct inputs of that dataset with `get_overview`
      (layering: raw.<source> -> staging.<model> -> core.<fact|dim> -> mart.<model>).
    - several roots -> keep the ones on the alerted dataset's path whose anomaly explains the alert; mention the

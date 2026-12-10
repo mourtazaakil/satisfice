@@ -6,7 +6,7 @@ files (``partner_drop.py``, in a throwaway container), environment faults are ap
 deploy), ``platform_daily`` runs, post-run actions happen (late upload, rollback), then ``domains_daily`` runs.
 
     python3 bench/chaos/chaos.py --list
-    python3 bench/chaos/chaos.py --from 2026-11-30 --to 2026-12-14 [--dry-run]
+    python3 bench/chaos/chaos.py --from 2026-11-30 --to 2026-12-17 [--dry-run]
 
 Days without a scenario are healthy. Days are played in order: each is the history of the next for the row-count
 tests. Needs the docker CLI; Airflow is reached at ``SATISFICE_AIRFLOW_URL`` (user ``SATISFICE_AIRFLOW_USER``,
@@ -50,6 +50,10 @@ MINIO_ENDPOINT = f"http://{MINIO_CONTAINER}:9000"  # on the satisfice docker net
 NETWORK = "satisfice"
 MINIO_HEALTH_URL = "http://localhost:9000/minio/health/live"
 DAGS = ("platform_daily", "domains_daily")
+GROUPS = ("platform", "domains")  # partner_drop.py --group: the sources of one DAG each, dropped in this order
+# Sources of the domains group, as in partner_drop.GROUPS (which needs pandas, absent on the host); the others are
+# of the platform group.
+DOMAIN_SOURCES = frozenset({"billing_invoices", "crm_opportunities", "stock_levels", "purchase_orders", "email_events"})
 FIRST_DAY = dt.date(2026, 11, 30)  # first day of the backfilled history: it has no previous day
 LATE_DELAY_SECONDS = 90  # between the end of the platform run and the late upload: the data lands after the run
 POLL_SECONDS = 5
@@ -144,14 +148,25 @@ def partner(*args: str) -> None:
     )
 
 
-def drop_args(ds: str, day: dict[str, Any]) -> list[str]:
-    """``partner_drop.py`` arguments of the platform drop of ``ds``, faults included."""
-    args = ["--ds", ds]
-    for source in day.get("skip", []):
+def drop_args(ds: str, day: dict[str, Any], group: str) -> list[str]:
+    """``partner_drop.py`` arguments of the ``group`` drop of ``ds``, with the skips and faults on its sources."""
+
+    def in_group(source: str) -> bool:
+        return (source in DOMAIN_SOURCES) == (group == "domains")
+
+    args = ["--ds", ds, "--group", group]
+    for source in filter(in_group, day.get("skip", [])):
         args += ["--skip", source]
     for source, fault in day.get("faults", {}).items():
-        args += ["--fault", f"{source}={fault}"]
+        if in_group(source):
+            args += ["--fault", f"{source}={fault}"]
     return args
+
+
+def drop_partners(ds: str, day: dict[str, Any]) -> None:
+    """Has the partners of every group drop their files of ``ds``, with the skips and faults of ``day``."""
+    for group in GROUPS:
+        partner(*drop_args(ds, day, group))
 
 
 def wait_until(condition: Callable[[], bool], timeout: float, interval: float, what: str) -> None:
@@ -194,15 +209,14 @@ def play(ds: str, late_delay: float, *, dry_run: bool) -> None:
     day = SCENARIOS.get(ds, {})
     log.info("=== %s %s %s", ds, day.get("name", "healthy"), json.dumps({k: v for k, v in day.items() if k != "name"}))
     if dry_run:
-        log.info("plan: partner_drop.py %s, then --ds %s --group domains", " ".join(drop_args(ds, day)), ds)
+        log.info("plan: partner_drop.py %s", ", then ".join(" ".join(drop_args(ds, day, group)) for group in GROUPS))
         return
     if not previous_day_played(ds):
         raise SystemExit(f"{ds}: the previous day has no run in both DAGs; days are played in order")
     for dag in DAGS:
         if has_run(dag, ds):
             raise SystemExit(f"{ds}: {dag} already has a run for this day; purge it first")
-    partner(*drop_args(ds, day))
-    partner("--ds", ds, "--group", "domains")
+    drop_partners(ds, day)
 
     original_sql = DIM_CAMPAIGNS.read_text()
     outage = False

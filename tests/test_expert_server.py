@@ -22,6 +22,8 @@ DAYS = 6
 LATEST = date(2026, 1, 10)
 NOW = datetime(2026, 1, 10, 12, tzinfo=UTC)
 BASELINE = 100
+BASELINE_UNCHANGED = 0.05
+SNAPSHOT_UNCHANGED = 0.8
 LOG = "[2026-01-10T03:00:00.000+0000] {task.py:1} ERROR - disk full on /data\n"
 
 
@@ -35,6 +37,10 @@ class FakePlatform:
         deadline: Deadline of every latest partition; timeliness is not judged if omitted.
         landed_at: When the latest partitions landed.
         failed_assertions: Datasets whose latest partition failed an assertion, evaluated at ``NOW``.
+        unchanged: Share of the rows of the latest partition of each dataset identical to the previous partition;
+            ``baseline_unchanged`` for the others, as for every earlier partition.
+        baseline_unchanged: Share of unchanged rows of every partition not set by ``unchanged``.
+        no_history: Datasets whose rows can be compared for the latest partition only.
     """
 
     def __init__(
@@ -46,6 +52,9 @@ class FakePlatform:
         deadline: datetime | None = None,
         landed_at: datetime = NOW,
         failed_assertions: frozenset[str] = frozenset(),
+        unchanged: Mapping[str, float] | None = None,
+        baseline_unchanged: float = BASELINE_UNCHANGED,
+        no_history: frozenset[str] = frozenset(),
     ) -> None:
         self._rows = dict(latest_rows)
         self._datasets = {
@@ -61,6 +70,10 @@ class FakePlatform:
         self._deadline = deadline
         self._landed_at = landed_at
         self._failed_assertions = failed_assertions
+        self._unchanged = dict(unchanged or {})
+        self._baseline_unchanged = baseline_unchanged
+        self._no_history = no_history
+        self.compared: list[str] = []
 
     @property
     def now(self) -> datetime:
@@ -97,6 +110,16 @@ class FakePlatform:
             )
             for day in days
         )
+
+    def unchanged_shares(self, name: str) -> Mapping[date, float]:
+        self.compared.append(name)
+        if name in self._no_history:
+            return {LATEST: self._unchanged.get(name, self._baseline_unchanged)}
+        days = [LATEST - timedelta(days=offset) for offset in range(DAYS - 1, -1, -1)]
+        return {
+            day: self._unchanged.get(name, self._baseline_unchanged) if day == LATEST else self._baseline_unchanged
+            for day in days
+        }
 
     def runs_for(self, name: str, ds: date) -> tuple[Run, ...]:
         failed = name in self._failed
@@ -213,7 +236,7 @@ def test_tool_listing_matches_the_measured_contract() -> None:
         server = create_expert_server(FakePlatform({}))
         async with Client(server) as client:
             tools = await client.list_tools()
-        fields = {"name", "description", "inputSchema", "outputSchema", "annotations"}
+        fields = {"name", "description", "input_schema", "output_schema", "annotations"}
         return {
             "instructions": server.instructions,
             "tools": [tool.model_dump(include=fields, by_alias=True, mode="json") for tool in tools.tools],
@@ -312,7 +335,92 @@ def test_deeper_access_pages_a_human_instead_of_opening_the_platform() -> None:
     assert answer["status"] == "escalated"
 
 
+@pytest.mark.parametrize("field", ["completeness_tolerance", "content_tolerance"])
 @pytest.mark.parametrize("tolerance", [-0.1, 1.0])
-def test_completeness_tolerance_outside_its_range_is_refused(tolerance: float) -> None:
-    with pytest.raises(ValueError, match="completeness_tolerance"):
-        ExpertServerConfig(completeness_tolerance=tolerance)
+def test_tolerance_outside_its_range_is_refused(field: str, tolerance: float) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExpertServerConfig(**{field: tolerance})  # type: ignore[arg-type]
+
+
+def test_a_partition_that_copies_the_previous_one_is_a_content_anomaly() -> None:
+    answer = _call(FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": 1.0}), "get_overview", entities=["c"])
+
+    (problem,) = answer["problematic"]
+    assert [a["dimension"] for a in problem["anomalies"]] == ["content"]
+    assert "0% of the rows changed since the previous partition" in problem["anomalies"][0]["finding"]
+
+
+@pytest.mark.parametrize("share", [0.0, 0.5])
+def test_content_that_changes_more_than_usual_or_within_tolerance_is_healthy(share: float) -> None:
+    answer = _call(FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": share}), "get_overview", entities=["c"])
+
+    assert answer["problematic"] == []
+
+
+def test_a_frozen_input_is_the_root_cause_of_a_healthy_looking_dataset() -> None:
+    platform = FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"b": 1.0})
+
+    overview = _call(platform, "get_overview", entities=["c"])
+    root = _call(platform, "get_root_cause", entity="b")
+
+    assert [u["dataset"] for u in overview["upstream_anomalies"]] == ["b"]
+    assert [r["dataset"] for r in root["root_causes"]] == ["b"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "dimension"),
+    [
+        (FakePlatform({"a": 100, "b": 100, "c": 30}, unchanged={"c": 1.0}), "completeness"),
+        (FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": 1.0}, failed=frozenset({"c"})), "execution"),
+        (
+            FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": 1.0}, deadline=NOW - timedelta(hours=1)),
+            "timeliness",
+        ),
+    ],
+)
+def test_rows_are_compared_only_when_no_cheaper_dimension_is_anomalous(platform: FakePlatform, dimension: str) -> None:
+    (health,) = _call(platform, "get_dataset_health", entities=["c"])["datasets"]
+
+    assert [a["dimension"] for a in health["anomalies"]] == [dimension]
+    assert health["changed_share"] is None
+    assert "c" not in platform.compared
+
+
+def test_a_snapshot_that_usually_changes_little_is_stale_when_it_stops_changing() -> None:
+    platform = FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": 1.0}, baseline_unchanged=SNAPSHOT_UNCHANGED)
+
+    (health,) = _call(platform, "get_dataset_health", entities=["c"])["datasets"]
+
+    assert [a["dimension"] for a in health["anomalies"]] == ["content"]
+    assert (health["changed_share"], health["median_changed_share"]) == (0.0, 0.2)
+
+
+@pytest.mark.parametrize("baseline_unchanged", [1.0, 0.97])
+def test_a_table_that_barely_changes_is_not_judged_stale(baseline_unchanged: float) -> None:
+    platform = FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": 1.0}, baseline_unchanged=baseline_unchanged)
+
+    assert _call(platform, "get_overview", entities=["c"])["problematic"] == []
+
+
+def test_structured_answers_keep_the_layout_of_their_text() -> None:
+    platform = FakePlatform({"a": 30, "b": 30, "c": 100}, failed=frozenset({"a"}))
+    calls: list[tuple[str, dict[str, object]]] = [
+        ("get_overview", {"entities": ["c"]}),
+        ("get_root_cause", {"entity": "b"}),
+        ("get_dataset_health", {"entities": ["a", "c"], "problematic_only": False}),
+        ("get_blast_radius", {"entity": "a"}),
+        ("get_execution_log_analysis", {"run_id": "run_a"}),
+    ]
+
+    for result in _session(platform, *calls):
+        assert result.structured_content is not None
+        assert json.dumps(result.structured_content) == json.dumps(json.loads(result.content[0].text))  # type: ignore[union-attr]
+
+
+def test_content_without_earlier_comparisons_is_not_judged() -> None:
+    platform = FakePlatform({"a": 100, "b": 100, "c": 100}, unchanged={"c": 1.0}, no_history=frozenset({"c"}))
+
+    (health,) = _call(platform, "get_dataset_health", entities=["c"], problematic_only=False)["datasets"]
+
+    assert health["anomalies"] == []
+    assert (health["changed_share"], health["median_changed_share"]) == (0.0, None)

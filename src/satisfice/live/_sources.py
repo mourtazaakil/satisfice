@@ -48,6 +48,22 @@ NOT_RUN_STATES: Final = frozenset({"upstream_failed", "skipped", "removed"})
 """States of a task that Airflow did not start."""
 PAGE_SIZE: Final = 100
 """Items per page of a list: the default maximum page size of the Airflow API."""
+LOAD_COLUMNS: Final = ("ds", "_loaded_at", "_source_file")
+"""Columns the platform writes on every load, whatever the data: left out when rows are compared across days."""
+UNCHANGED_SHARES_QUERY: Final = """\
+WITH hashed AS (
+    SELECT ds, md5((to_jsonb(t) - {load_columns}::text[])::text) AS row_hash
+    FROM {table} AS t WHERE ds BETWEEN %(first)s AND %(last)s
+), days AS (
+    SELECT ds, lag(ds) OVER (ORDER BY ds) AS previous FROM (SELECT DISTINCT ds FROM hashed) AS d
+)
+SELECT h.ds, count(p.row_hash)::float / count(*)
+FROM hashed AS h
+JOIN days AS d ON d.ds = h.ds
+LEFT JOIN (SELECT DISTINCT ds, row_hash FROM hashed) AS p ON p.ds = d.previous AND p.row_hash = h.row_hash
+WHERE d.previous IS NOT NULL
+GROUP BY h.ds"""
+"""Share of the rows of each partition with a twin in the previous one: a hash join, linear in the rows read."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -199,6 +215,23 @@ def row_counts(dsn: str, names: Iterable[str]) -> dict[str, dict[date, int]]:
             )
             counts[name] = dict(connection.execute(query).fetchall())
     return counts
+
+
+def unchanged_shares(dsn: str, name: str, first: date, last: date) -> dict[date, float]:
+    """Returns the share of the rows of each partition of a table identical to a row of the previous partition.
+
+    Partitions are those from ``first`` to ``last``; the previous partition is the latest earlier one in that range.
+    The columns of :data:`LOAD_COLUMNS` are left out of the comparison.
+
+    Raises:
+        psycopg.Error: If the warehouse cannot be reached, or the table or its ``ds`` column does not exist.
+    """
+    schema, table = name.split(".")
+    query = sql.SQL(UNCHANGED_SHARES_QUERY).format(
+        table=sql.Identifier(schema, table), load_columns=sql.Literal(list(LOAD_COLUMNS))
+    )
+    with psycopg.connect(dsn) as connection:
+        return dict(connection.execute(query, {"first": first, "last": last}).fetchall())
 
 
 def _read(request: urllib.request.Request) -> str:

@@ -18,21 +18,27 @@ platform.
 
 Three mechanisms make the agent lazy in the right way:
 
-* **Stop rules.** Every answer carries a `next_step`. When nothing is wrong in the datasets or anywhere upstream, it
-  says to stop; when an alert is contradicted by the facts (the partition completed later, or was on time), the answer
-  names it a false alarm.
+* **Stop rules.** The answers that decide where to go (`get_overview`, `get_root_cause`, `request_deeper_access`)
+  carry a `next_step`; the others hold the facts the agent asked for. When nothing is wrong in the datasets or anywhere
+  upstream, it says to stop; when an alert is contradicted by the facts (the partition completed later, or was on
+  time), the answer names it a false alarm.
 * **Pruning by the server.** Healthy datasets are left out of answers and healthy branches of the lineage are not
   walked: the agent never pays to read what does not matter.
 * **Progressive unlocking.** A log can only be analyzed for a run of a dataset that an earlier answer flagged, so logs
   are read last and only where the lineage points.
 
-A partition is judged on three dimensions, each giving a finding in plain words:
+A partition is judged on four dimensions, each giving a finding in plain words:
 
 * **Timeliness**: landed before the deadline of the dataset; not judged when the backend has no deadlines.
 * **Completeness**: row count within `completeness_tolerance` (20% by default), above or below, of the median of the
   previous partitions. The check is symmetric: a duplicated delivery is as anomalous as a partial one.
 * **Execution**: the latest run succeeded; a failed attempt that no retry fixed, or a run held back because a task
   upstream failed, is an anomaly.
+* **Content**: the share of rows changed since the previous partition (a row is unchanged when an identical row was
+  in it) falls below the median of that share in the previous partitions by no more than `content_tolerance` (half of
+  it by default). A table whose rows stopped changing (a stale dimension, a re-delivered file) is anomalous; one that
+  changes more than usual is not, as a business change does that, and one whose median is under 5% barely changes and
+  is not judged. Comparing rows is the costliest check, so it runs only when the other three find nothing.
 
 Everything the agent reads (server instructions, tool descriptions, next steps, findings, errors) lives in
 `src/satisfice/server/texts.toml`, and the log patterns in `src/satisfice/server/log_patterns.toml`: the agent-facing
@@ -48,8 +54,8 @@ satisfice.server  ──reads──▶  Backend (port, satisfice.backend)  ◀�
 
 The server depends on the `Backend` protocol and the values of `satisfice.model` only. `satisfice.live` implements it
 for DataHub (catalog, ownership, criticality tags, lineage, and the Airflow task that produces each dataset), Airflow 2
-(DAG runs, task attempts, logs) and a Postgres warehouse (rows per `ds`). It reads a snapshot when created and fetches
-logs on demand. With `as_of`, runs and partitions after that day are invisible, which replays a past day exactly as it
+(DAG runs, task attempts, logs) and a Postgres warehouse (rows per `ds`, and rows compared with the previous `ds`). It
+reads a snapshot when created, and fetches logs and compares rows on demand. With `as_of`, runs and partitions after that day are invisible, which replays a past day exactly as it
 was. Tests implement the port with small hand-written platforms.
 
 ## The benchmark

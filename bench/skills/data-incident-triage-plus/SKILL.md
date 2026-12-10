@@ -48,14 +48,19 @@ naming rules below.
 - R1 row count vs median (one query, up to several tables at once; recipe in 2). For an entity-keyed table, use R2.
 - Airflow state of its tasks for D: R5 (run id) then R6 on `dbt.<model>.run` and `dbt.<model>.test`
   (or `ingest_raw_<source>` for a raw table). Optionally R7 to list only failed tasks of the run.
-- If the alert is about values (not volume), run the R4 checks relevant to the alert on it.
+- If volume and tasks are normal, run R4b on it; if the alert is about values (not volume), also run the R4 checks
+  relevant to the alert.
+- If the alerted dataset is normal on all of this, do Step 3 anyway, on ALL its inputs and theirs up to the raw
+  tables, healthy or not (R8 + R1 + R4b per hop): a value can be wrong because an input is.
 
-**STOP: no_incident** if the partition of D is within normal variation (R1/R2), its tasks are `success` (after
-retries), and no value check found anything. Say which alert fired and which fact contradicts it.
+**STOP: no_incident** if the partition of D and every dataset upstream of it are within normal variation (R1/R2),
+their tasks are `success` (after retries), their rows changed vs the previous day as usual (R4b), and no value check
+found anything. Say which alert fired and which fact contradicts it.
 
 **Step 3 - upstream, one hop at a time, anomalous branches only.**
-- R8 direct inputs of the anomalous dataset (lineage, 1 hop). Then ONE R1 query covering all of them.
-- Keep only anomalous inputs; a healthy input closes its branch. Repeat R8 + R1 on each anomalous input.
+- R8 direct inputs of the anomalous dataset (lineage, 1 hop). Then ONE R1 query covering all of them, and R4b on
+  those whose volume is normal.
+- Keep only anomalous inputs; a healthy input closes its branch. Repeat R8 + R1 + R4b on each anomalous input.
 - Root cause = **the first anomalous dataset whose inputs are all healthy** (a `raw.*` table has no input in the
   warehouse: if it is anomalous, it is the root). If the alerted dataset is anomalous and all its inputs are
   healthy, the alerted dataset itself is the root (run R4 on it to characterise).
@@ -109,12 +114,21 @@ Add `count(distinct <entity_column>)` or `count(distinct date_trunc('hour', <tim
 columns and you need to check coverage. Compare day D with the previous days: any column that departs from its own
 baseline deserves a look. The same query works on a staging/core table without `_source_file`.
 
+**R4b share of rows changed since the previous partition, day D and the 7 before, in one query (any table):**
+```
+warehouse_execute_sql  sql:
+with h as (select ds, md5((to_jsonb(t) - 'ds' - '_loaded_at' - '_source_file')::text) as hh
+  from <schema.table> t where ds between date '<D>' - 8 and date '<D>'),
+d as (select ds, lag(ds) over (order by ds) as prev from (select distinct ds from h) x)
+select h.ds, round(1 - count(p.hh)::numeric / count(*), 2) as changed_share
+from h join d on d.ds = h.ds left join (select distinct ds, hh from h) p on p.ds = d.prev and p.hh = h.hh
+where d.prev is not null group by h.ds order by h.ds
+```
+Stale when changed_share of D is below half of its median over the previous days. A table whose median
+changed_share is under 0.05 barely changes: do not judge it stale. More changes than usual is not stale.
+
 **R4 value checks (neutral checklist: one number each; run the ones relevant to the alert).**
 ```
-unchanged vs previous day (works on any table; normal: most rows change from day to day):
-  select count(*) as rows_changed_vs_prev_day from (select to_jsonb(t) - 'ds' from <schema.table> t where ds = date '<D>'
-    except select to_jsonb(t) - 'ds' from <schema.table> t where ds = date '<D>' - 1) x
-  (on raw tables also subtract - '_loaded_at' - '_source_file')
 duplicates on the key:
   select count(*) - count(distinct <key_column>) as dup_keys from <schema.table> where ds = date '<D>'
 null keys:
@@ -166,13 +180,14 @@ the most expensive call of the triage. Useful lines only:
   otherwise normal.
 - 0 rows, or task not `success` after its retries, or `upstream_failed` -> anomalous (missing).
 - A task `success` proves nothing about the data: confirm with R1-R4.
-- Duplicate keys, null keys, orphans, 0 rows changed vs previous day -> anomalous even when row counts are normal.
+- Duplicate keys, null keys, orphans, a changed_share of D below half its median (R4b) -> anomalous even when row
+  counts are normal.
 - A test task `failed` is evidence, not proof: confirm with the data (R1-R4) before calling it an incident.
 
 ## 4. STOP and false-alarm rules
 
-- **Alerted partition normal (R1/R2), tasks success, no value problem -> no_incident**, root_cause null,
-  impacted []. Do not walk upstream "to be sure".
+- **Alerted partition and its whole upstream normal (R1/R2, R4b), tasks success, no value problem ->
+  no_incident**, root_cause null, impacted []. Once the upstream is checked, do not look further "to be sure".
 - **Retried and recovered**: a task with try_number > 1 that ended `success` and a normal partition is not an
   incident.
 - **Business change, not an incident**: a change in volumes or values that is consistent with its upstream source,

@@ -10,7 +10,222 @@
     "title": null
    },
    "description": "Level 0. Checks whether anything is wrong with the latest partition of some datasets, in one call.\n\nStart every investigation here. Returns only the problematic datasets, with what is wrong. If they are healthy\nthemselves, it also checks everything upstream of them, since a metric can be wrong because an input is, and\nreturns the anomalous upstream datasets only. If there are none anywhere, stop: the answer explains the failed\nassertions that raised a false alarm.\n",
-   "name": "get_overview"
+   "inputSchema": {
+    "properties": {
+     "entities": {
+      "description": "Names of the datasets to check, such as the dataset of an alert.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Entities",
+      "type": "array"
+     }
+    },
+    "required": [
+     "entities"
+    ],
+    "title": "get_overviewArguments",
+    "type": "object"
+   },
+   "name": "get_overview",
+   "outputSchema": {
+    "$defs": {
+     "AnomalyAnswer": {
+      "description": "Something wrong with a partition.",
+      "properties": {
+       "dimension": {
+        "title": "Dimension",
+        "type": "string"
+       },
+       "finding": {
+        "title": "Finding",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dimension",
+       "finding"
+      ],
+      "title": "AnomalyAnswer",
+      "type": "object"
+     },
+     "DatasetSummary": {
+      "description": "What is wrong with a dataset.",
+      "properties": {
+       "anomalies": {
+        "items": {
+         "$ref": "#/$defs/AnomalyAnswer"
+        },
+        "title": "Anomalies",
+        "type": "array"
+       },
+       "criticality": {
+        "title": "Criticality",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "latest_run": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/RunRef"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "dataset",
+       "criticality",
+       "anomalies",
+       "latest_run"
+      ],
+      "title": "DatasetSummary",
+      "type": "object"
+     },
+     "FalseAlarm": {
+      "description": "A failed assertion that the facts contradict.",
+      "properties": {
+       "assertion": {
+        "title": "Assertion",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "explanation": {
+        "title": "Explanation",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dataset",
+       "assertion",
+       "explanation"
+      ],
+      "title": "FalseAlarm",
+      "type": "object"
+     },
+     "RunRef": {
+      "description": "A run, by identifier.",
+      "properties": {
+       "id": {
+        "title": "Id",
+        "type": "string"
+       },
+       "status": {
+        "title": "Status",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "status"
+      ],
+      "title": "RunRef",
+      "type": "object"
+     },
+     "UpstreamAnomaly": {
+      "description": "An anomalous dataset upstream, at a distance in lineage hops.",
+      "properties": {
+       "anomalies": {
+        "items": {
+         "$ref": "#/$defs/AnomalyAnswer"
+        },
+        "title": "Anomalies",
+        "type": "array"
+       },
+       "criticality": {
+        "title": "Criticality",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "distance": {
+        "title": "Distance",
+        "type": "integer"
+       },
+       "latest_run": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/RunRef"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "dataset",
+       "criticality",
+       "anomalies",
+       "latest_run",
+       "distance"
+      ],
+      "title": "UpstreamAnomaly",
+      "type": "object"
+     }
+    },
+    "description": "Whether anything is wrong with some datasets or their upstream, and what to do next.",
+    "properties": {
+     "checked": {
+      "title": "Checked",
+      "type": "integer"
+     },
+     "ds": {
+      "title": "Ds",
+      "type": "string"
+     },
+     "false_alarms": {
+      "items": {
+       "$ref": "#/$defs/FalseAlarm"
+      },
+      "title": "False Alarms",
+      "type": "array"
+     },
+     "next_step": {
+      "title": "Next Step",
+      "type": "string"
+     },
+     "problematic": {
+      "items": {
+       "$ref": "#/$defs/DatasetSummary"
+      },
+      "title": "Problematic",
+      "type": "array"
+     },
+     "unresolved": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unresolved",
+      "type": "array"
+     },
+     "upstream_anomalies": {
+      "items": {
+       "$ref": "#/$defs/UpstreamAnomaly"
+      },
+      "title": "Upstream Anomalies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "ds",
+     "checked",
+     "problematic",
+     "next_step"
+    ],
+    "title": "Overview",
+    "type": "object"
+   }
   },
   {
    "annotations": {
@@ -20,8 +235,263 @@
     "readOnlyHint": true,
     "title": null
    },
-   "description": "Level 1. Returns the health of the latest partition of some datasets, dimension by dimension.\n\nGives the facts behind get_overview: landing time against the deadline, row count against the median of the\nprevious partitions, latest run. Use it to examine a few datasets, not to scan the platform.\n",
-   "name": "get_dataset_health"
+   "description": "Level 1. Returns the health of the latest partition of some datasets, dimension by dimension.\n\nGives the facts behind get_overview: landing time against the deadline, row count against the median of the\nprevious partitions, latest run, and, when those are fine, share of rows changed since the previous partition\nagainst its median. Use it to examine a few datasets, not to scan the platform.\n",
+   "inputSchema": {
+    "properties": {
+     "entities": {
+      "description": "Names of the datasets to examine.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Entities",
+      "type": "array"
+     },
+     "problematic_only": {
+      "default": true,
+      "description": "Leave out the healthy datasets.",
+      "title": "Problematic Only",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "entities"
+    ],
+    "title": "get_dataset_healthArguments",
+    "type": "object"
+   },
+   "name": "get_dataset_health",
+   "outputSchema": {
+    "$defs": {
+     "AnomalyAnswer": {
+      "description": "Something wrong with a partition.",
+      "properties": {
+       "dimension": {
+        "title": "Dimension",
+        "type": "string"
+       },
+       "finding": {
+        "title": "Finding",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dimension",
+       "finding"
+      ],
+      "title": "AnomalyAnswer",
+      "type": "object"
+     },
+     "DatasetHealth": {
+      "description": "The health of the latest partition of a dataset, with the facts behind it.",
+      "properties": {
+       "anomalies": {
+        "items": {
+         "$ref": "#/$defs/AnomalyAnswer"
+        },
+        "title": "Anomalies",
+        "type": "array"
+       },
+       "changed_share": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Changed Share"
+       },
+       "criticality": {
+        "title": "Criticality",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "deadline": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Deadline"
+       },
+       "landed_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Landed At"
+       },
+       "latest_run": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/RunAnswer"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "median_changed_share": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Median Changed Share"
+       },
+       "median_row_count": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Median Row Count"
+       },
+       "owner": {
+        "title": "Owner",
+        "type": "string"
+       },
+       "row_count": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Row Count"
+       }
+      },
+      "required": [
+       "dataset",
+       "criticality",
+       "owner",
+       "deadline",
+       "landed_at",
+       "row_count",
+       "median_row_count",
+       "changed_share",
+       "median_changed_share",
+       "latest_run",
+       "anomalies"
+      ],
+      "title": "DatasetHealth",
+      "type": "object"
+     },
+     "RunAnswer": {
+      "description": "A run, without its log.",
+      "properties": {
+       "attempt": {
+        "title": "Attempt",
+        "type": "integer"
+       },
+       "ds": {
+        "title": "Ds",
+        "type": "string"
+       },
+       "ended_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Ended At"
+       },
+       "id": {
+        "title": "Id",
+        "type": "string"
+       },
+       "job": {
+        "title": "Job",
+        "type": "string"
+       },
+       "rows_written": {
+        "title": "Rows Written",
+        "type": "integer"
+       },
+       "started_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Started At"
+       },
+       "status": {
+        "title": "Status",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "job",
+       "ds",
+       "attempt",
+       "status",
+       "started_at",
+       "ended_at",
+       "rows_written"
+      ],
+      "title": "RunAnswer",
+      "type": "object"
+     }
+    },
+    "description": "The health of some datasets.",
+    "properties": {
+     "datasets": {
+      "items": {
+       "$ref": "#/$defs/DatasetHealth"
+      },
+      "title": "Datasets",
+      "type": "array"
+     },
+     "ds": {
+      "title": "Ds",
+      "type": "string"
+     },
+     "healthy_left_out": {
+      "title": "Healthy Left Out",
+      "type": "integer"
+     },
+     "unresolved": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unresolved",
+      "type": "array"
+     }
+    },
+    "required": [
+     "ds",
+     "datasets"
+    ],
+    "title": "HealthReport",
+    "type": "object"
+   }
   },
   {
    "annotations": {
@@ -32,7 +502,193 @@
     "title": null
    },
    "description": "Level 1. Walks the lineage upstream of a problematic dataset and returns where its anomalies start.\n\nThe walk follows anomalous datasets only; healthy branches are pruned. A root cause is an anomalous dataset\nnone of whose inputs is anomalous. Call get_execution_log_analysis on its latest run to learn why. On a healthy\ndataset it checks the whole upstream instead, and returns the anomalous upstream datasets, if any.\n",
-   "name": "get_root_cause"
+   "inputSchema": {
+    "properties": {
+     "entity": {
+      "description": "Name of a problematic dataset.",
+      "title": "Entity",
+      "type": "string"
+     }
+    },
+    "required": [
+     "entity"
+    ],
+    "title": "get_root_causeArguments",
+    "type": "object"
+   },
+   "name": "get_root_cause",
+   "outputSchema": {
+    "$defs": {
+     "AnomalyAnswer": {
+      "description": "Something wrong with a partition.",
+      "properties": {
+       "dimension": {
+        "title": "Dimension",
+        "type": "string"
+       },
+       "finding": {
+        "title": "Finding",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dimension",
+       "finding"
+      ],
+      "title": "AnomalyAnswer",
+      "type": "object"
+     },
+     "RootCause": {
+      "description": "Where anomalies start, and the lineage path to it.",
+      "properties": {
+       "anomalies": {
+        "items": {
+         "$ref": "#/$defs/AnomalyAnswer"
+        },
+        "title": "Anomalies",
+        "type": "array"
+       },
+       "criticality": {
+        "title": "Criticality",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "distance": {
+        "title": "Distance",
+        "type": "integer"
+       },
+       "latest_run": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/RunRef"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "path": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Path",
+        "type": "array"
+       }
+      },
+      "required": [
+       "dataset",
+       "criticality",
+       "anomalies",
+       "latest_run",
+       "distance",
+       "path"
+      ],
+      "title": "RootCause",
+      "type": "object"
+     },
+     "RunRef": {
+      "description": "A run, by identifier.",
+      "properties": {
+       "id": {
+        "title": "Id",
+        "type": "string"
+       },
+       "status": {
+        "title": "Status",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "status"
+      ],
+      "title": "RunRef",
+      "type": "object"
+     },
+     "UpstreamAnomaly": {
+      "description": "An anomalous dataset upstream, at a distance in lineage hops.",
+      "properties": {
+       "anomalies": {
+        "items": {
+         "$ref": "#/$defs/AnomalyAnswer"
+        },
+        "title": "Anomalies",
+        "type": "array"
+       },
+       "criticality": {
+        "title": "Criticality",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "distance": {
+        "title": "Distance",
+        "type": "integer"
+       },
+       "latest_run": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/RunRef"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "dataset",
+       "criticality",
+       "anomalies",
+       "latest_run",
+       "distance"
+      ],
+      "title": "UpstreamAnomaly",
+      "type": "object"
+     }
+    },
+    "description": "Where the anomalies of a dataset start.",
+    "properties": {
+     "entity": {
+      "title": "Entity",
+      "type": "string"
+     },
+     "healthy_upstream_pruned": {
+      "title": "Healthy Upstream Pruned",
+      "type": "integer"
+     },
+     "next_step": {
+      "title": "Next Step",
+      "type": "string"
+     },
+     "root_causes": {
+      "items": {
+       "$ref": "#/$defs/RootCause"
+      },
+      "title": "Root Causes",
+      "type": "array"
+     },
+     "upstream_anomalies": {
+      "items": {
+       "$ref": "#/$defs/UpstreamAnomaly"
+      },
+      "title": "Upstream Anomalies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "entity",
+     "root_causes",
+     "next_step"
+    ],
+    "title": "RootCauses",
+    "type": "object"
+   }
   },
   {
    "annotations": {
@@ -43,7 +699,90 @@
     "title": null
    },
    "description": "Level 1. Returns the datasets computed, directly or not, from a dataset: those its incident reaches.\n\nEvery downstream dataset consumes the damaged data, whether or not its own checks noticed it. By default only\nthe high-criticality ones are returned, with their owners, to notify.\n",
-   "name": "get_blast_radius"
+   "inputSchema": {
+    "properties": {
+     "critical_only": {
+      "default": true,
+      "description": "Return only high-criticality datasets.",
+      "title": "Critical Only",
+      "type": "boolean"
+     },
+     "entity": {
+      "description": "Name of a root cause dataset.",
+      "title": "Entity",
+      "type": "string"
+     }
+    },
+    "required": [
+     "entity"
+    ],
+    "title": "get_blast_radiusArguments",
+    "type": "object"
+   },
+   "name": "get_blast_radius",
+   "outputSchema": {
+    "$defs": {
+     "Impact": {
+      "description": "A dataset an incident reaches.",
+      "properties": {
+       "criticality": {
+        "title": "Criticality",
+        "type": "string"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "distance": {
+        "title": "Distance",
+        "type": "integer"
+       },
+       "own_checks_noticed": {
+        "title": "Own Checks Noticed",
+        "type": "boolean"
+       },
+       "owner": {
+        "title": "Owner",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dataset",
+       "distance",
+       "criticality",
+       "owner",
+       "own_checks_noticed"
+      ],
+      "title": "Impact",
+      "type": "object"
+     }
+    },
+    "description": "The datasets computed from a dataset.",
+    "properties": {
+     "downstream_total": {
+      "title": "Downstream Total",
+      "type": "integer"
+     },
+     "entity": {
+      "title": "Entity",
+      "type": "string"
+     },
+     "impacted": {
+      "items": {
+       "$ref": "#/$defs/Impact"
+      },
+      "title": "Impacted",
+      "type": "array"
+     }
+    },
+    "required": [
+     "entity",
+     "downstream_total",
+     "impacted"
+    ],
+    "title": "BlastRadius",
+    "type": "object"
+   }
   },
   {
    "annotations": {
@@ -53,8 +792,187 @@
     "readOnlyHint": true,
     "title": null
    },
-   "description": "Level 2. Explains a run from its log: the main finding, the errors it raised, and the routine noise ignored.\n\nThe errors are the actual exceptions and error lines of the log, extracted whether or not a known pattern\nmatches them.\n\nThe log itself is never returned. With progressive unlocking, only the runs of datasets that a level 1\nanswer flagged can be analyzed.\n",
-   "name": "get_execution_log_analysis"
+   "description": "Level 2. Explains a run from its log: the main finding, the errors it raised, and the routine noise ignored.\n\nThe errors are the actual exceptions and error lines of the log, extracted whether or not a known pattern\nmatches them.\n\nThe log itself is never returned. With progressive unlocking, only the runs of datasets that an earlier\nanswer flagged as problematic can be analyzed.\n",
+   "inputSchema": {
+    "properties": {
+     "run_id": {
+      "description": "Identifier of a run, as an earlier answer returns it.",
+      "title": "Run Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id"
+    ],
+    "title": "get_execution_log_analysisArguments",
+    "type": "object"
+   },
+   "name": "get_execution_log_analysis",
+   "outputSchema": {
+    "$defs": {
+     "MainFinding": {
+      "description": "The finding that explains a run, with the first log line that shows it.",
+      "properties": {
+       "kind": {
+        "title": "Kind",
+        "type": "string"
+       },
+       "line": {
+        "title": "Line",
+        "type": "string"
+       },
+       "meaning": {
+        "title": "Meaning",
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "meaning",
+       "line"
+      ],
+      "title": "MainFinding",
+      "type": "object"
+     },
+     "PatternCount": {
+      "description": "A known kind of log line, and how often the log shows it.",
+      "properties": {
+       "count": {
+        "title": "Count",
+        "type": "integer"
+       },
+       "kind": {
+        "title": "Kind",
+        "type": "string"
+       },
+       "meaning": {
+        "title": "Meaning",
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "meaning",
+       "count"
+      ],
+      "title": "PatternCount",
+      "type": "object"
+     },
+     "RunAnswer": {
+      "description": "A run, without its log.",
+      "properties": {
+       "attempt": {
+        "title": "Attempt",
+        "type": "integer"
+       },
+       "ds": {
+        "title": "Ds",
+        "type": "string"
+       },
+       "ended_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Ended At"
+       },
+       "id": {
+        "title": "Id",
+        "type": "string"
+       },
+       "job": {
+        "title": "Job",
+        "type": "string"
+       },
+       "rows_written": {
+        "title": "Rows Written",
+        "type": "integer"
+       },
+       "started_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Started At"
+       },
+       "status": {
+        "title": "Status",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "job",
+       "ds",
+       "attempt",
+       "status",
+       "started_at",
+       "ended_at",
+       "rows_written"
+      ],
+      "title": "RunAnswer",
+      "type": "object"
+     }
+    },
+    "description": "A run explained from its log, routine noise aside.",
+    "properties": {
+     "errors": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Errors",
+      "type": "array"
+     },
+     "lines_read": {
+      "title": "Lines Read",
+      "type": "integer"
+     },
+     "main_finding": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/MainFinding"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "noise_ignored": {
+      "items": {
+       "$ref": "#/$defs/PatternCount"
+      },
+      "title": "Noise Ignored",
+      "type": "array"
+     },
+     "other_findings": {
+      "items": {
+       "$ref": "#/$defs/PatternCount"
+      },
+      "title": "Other Findings",
+      "type": "array"
+     },
+     "run": {
+      "$ref": "#/$defs/RunAnswer"
+     }
+    },
+    "required": [
+     "run",
+     "lines_read",
+     "main_finding",
+     "other_findings",
+     "noise_ignored"
+    ],
+    "title": "LogAnalysis",
+    "type": "object"
+   }
   },
   {
    "annotations": {
@@ -65,7 +983,40 @@
     "title": null
    },
    "description": "Pages the on-call data engineer when the other tools cannot answer a question the investigation needs.\n\nUse it only when the funnel is not enough. It does not open raw access: a human answers.\n",
-   "name": "request_deeper_access"
+   "inputSchema": {
+    "properties": {
+     "justification": {
+      "description": "What you need to see, why the other tools cannot tell you, and what you found.",
+      "title": "Justification",
+      "type": "string"
+     }
+    },
+    "required": [
+     "justification"
+    ],
+    "title": "request_deeper_accessArguments",
+    "type": "object"
+   },
+   "name": "request_deeper_access",
+   "outputSchema": {
+    "description": "A human was paged.",
+    "properties": {
+     "next_step": {
+      "title": "Next Step",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status",
+     "next_step"
+    ],
+    "title": "Escalation",
+    "type": "object"
+   }
   }
  ]
 }

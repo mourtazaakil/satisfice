@@ -6,13 +6,13 @@ import io
 import json
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import psycopg
 import pytest
 
-from satisfice.live import LiveBackend, LiveConfig, _sources
+from satisfice.live import LiveBackend, LiveConfig, _backend, _sources
 from satisfice.model import RunStatus
 
 DAY_1, DAY_2 = date(2026, 12, 1), date(2026, 12, 2)
@@ -91,14 +91,17 @@ def _fake_airflow(path: str) -> str:
 
 
 class _Connection:
+    params: list[dict[str, object]] = []  # noqa: RUF012 (shared on purpose: one connection per query)
+
     def __enter__(self) -> _Connection:
         return self
 
     def __exit__(self, *_: object) -> None:
         return None
 
-    def execute(self, query: object) -> _Connection:
+    def execute(self, query: object, params: dict[str, object] | None = None) -> _Connection:
         self._table = repr(query)
+        _Connection.params.append(params or {})
         return self
 
     def fetchall(self) -> list[tuple[date, int]]:
@@ -165,6 +168,17 @@ def test_tasks_beyond_the_first_page_are_read(backend: LiveBackend) -> None:
 def test_partitions_of_a_dataset_without_a_known_task_come_from_the_warehouse(backend: LiveBackend) -> None:
     (missing,) = (p for p in backend.partitions("raw.unknown") if p.ds == DAY_1)
     assert missing.row_count == 0  # no row for the day: a missing partition, not an unknown one
+
+
+def test_rows_are_compared_on_demand_and_never_past_as_of(backend: LiveBackend) -> None:
+    _Connection.params.clear()
+
+    shares = backend.unchanged_shares("core.fact_clicks")
+    backend.unchanged_shares("core.fact_clicks")
+
+    (params,) = _Connection.params
+    assert (params["first"], params["last"]) == (DAY_1 - timedelta(days=_backend.CONTENT_HISTORY_DAYS), DAY_1)
+    assert shares[DAY_1] == 10
 
 
 @pytest.mark.usefixtures("platform")

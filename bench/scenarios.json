@@ -131,7 +131,7 @@
     "mart.fin_billing_reconciliation"
    ]
   },
-  "set": "heldout"
+  "set": "dev"
  },
  "paused-wave": {
   "ds": "2026-12-13",
@@ -146,7 +146,7 @@
    "root_cause": null,
    "impacted": []
   },
-  "set": "heldout"
+  "set": "dev"
  },
  "stale-dimension": {
   "ds": "2026-12-14",
@@ -162,6 +162,62 @@
     "core.mkt_fact_campaign_activity",
     "mart.mkt_campaign_overview",
     "core.fin_dim_customers"
+   ]
+  },
+  "set": "dev"
+ },
+ "email-resend": {
+  "ds": "2026-12-15",
+  "chaos": {
+   "faults": {
+    "email_events": "resend:1"
+   }
+  },
+  "alert": "[P3] mart.mkt_email_performance: email campaign em-015 has 210 sends for ds=2026-12-15, 45% above its 7-day average of 145, and its open rate fell to 32% (52% the day before); 91 contacts received it twice, versus 1 or 2 on previous days. The advertiser asks whether their email report double-counts sends.",
+  "truth": {
+   "verdict": "no_incident",
+   "root_cause": null,
+   "impacted": []
+  },
+  "set": "heldout"
+ },
+ "campaign-id-case": {
+  "ds": "2026-12-16",
+  "chaos": {
+   "faults": {
+    "impression_events": "upper_ids"
+   }
+  },
+  "alert": "[P1] mart.campaign_performance: all 150 campaigns show 0 impressions and an empty CTR for ds=2026-12-16, while they still have 12,517 clicks (42,802 impressions the day before). Advertisers read this report every morning.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.impression_events",
+   "impacted": [
+    "core.fact_impressions",
+    "mart.campaign_performance",
+    "core.mkt_fact_campaign_activity",
+    "mart.mkt_campaign_overview"
+   ]
+  },
+  "set": "heldout"
+ },
+ "gross-in-net": {
+  "ds": "2026-12-17",
+  "chaos": {
+   "faults": {
+    "billing_invoices": "vat_included"
+   }
+  },
+  "alert": "[P2] mart.fin_revenue_daily: net revenue for ds=2026-12-17 is 378,176 EUR, 26% above its 7-day average of 299,837 EUR, on 350 invoices (7-day average 367). The finance controller says the billing system shows an ordinary day; revenue is booked from this table at month end.",
+  "truth": {
+   "verdict": "incident",
+   "root_cause": "raw.billing_invoices",
+   "impacted": [
+    "core.fin_fact_invoices",
+    "core.fin_fact_payments",
+    "core.fin_dim_customers",
+    "mart.fin_revenue_daily",
+    "mart.fin_billing_reconciliation"
    ]
   },
   "set": "heldout"

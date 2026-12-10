@@ -41,13 +41,28 @@ the search once the answer is good enough.
 
 That knowledge can live in the prompt, in a skill, or in the tools themselves. `satisfice` puts it in the tools. Its
 expert MCP server exposes a funnel instead of raw access: an overview first, then health, root cause and blast radius,
-then the analysis of a run's log. Every answer says whether to go one level deeper or to stop, healthy branches of the
-lineage are pruned by the server, logs unlock only for the datasets the lineage points to, and the only way past the
-funnel is to page a human. The design is described in [`docs/design.md`](docs/design.md).
+then the analysis of a run's log. The overview and the root cause say whether to go one level deeper or to stop,
+healthy branches of the lineage are pruned by the server, logs unlock only for the datasets the lineage points to, and
+the only way past the funnel is to page a human. The design is described in [`docs/design.md`](docs/design.md).
 
 The repository also ships what is needed to measure the three options on a real platform: a local data platform
 (`infra/`) and a benchmark (`bench/`) in which the same agent investigates the same incidents with the raw servers,
 with the raw servers and a skill, and with the expert server.
+
+On 12 incidents of that platform (December 2026, OpenCode with DeepSeek v4.1 flash, 3 runs per incident; 9 incidents
+used while building the server, 2 written after it was frozen), median costs on the first set:
+
+| Condition | Exact, dev (27 runs) | Exact, heldout (6 runs) | Tool calls | Input tokens | Seconds |
+| --- | --- | --- | --- | --- | --- |
+| Raw servers | 22/27 | 6/6 | 49 | 1,023 k | 189 |
+| Raw servers and recipes | 23/27 | 6/6 | 19 | 294 k | 77 |
+| Expert server | 24/27 | 0/6 | 4 | 16 k | 21 |
+
+The expert server has the verdict and the root cause of every dev incident right, with GLM 5.3 flash as well, for
+about 1/65 of the tokens. The two heldout incidents change values, not volumes, timing or runs, which none of its
+checks measures: it answers "no incident" while the raw servers find them. The full tables (both models, every
+condition, a third heldout scenario left out of these figures), the caveats and the threshold sensitivity are in
+[`bench/README.md`](bench/README.md#results).
 
 ### Built With
 
@@ -106,7 +121,7 @@ Declare it in the MCP configuration of the agent, for example in OpenCode's `ope
 }
 ```
 
-The agent then starts with `get_overview` on the dataset of an alert and follows the `next_step` of each answer.
+The agent then starts with `get_overview` on the dataset of an alert and follows the `next_step` of its answers.
 To run the platform locally and reproduce the benchmark, see [`bench/README.md`](bench/README.md).
 
 <p align="right">(<a href="#readme-top">↑</a>)</p>
@@ -119,9 +134,18 @@ To run the platform locally and reproduce the benchmark, see [`bench/README.md`]
 * A dataset that no configured DAG produces has no runs: only its completeness, from the warehouse, is judged.
 * Log analysis relies on deterministic patterns (`src/satisfice/server/log_patterns.toml`) tuned on the Airflow and
   dbt logs of the demo platform; unknown errors are still extracted, but without an explanation.
-* The completeness tolerance (20% around the median of the previous partitions) suits the volumes of the demo
-  platform; other platforms may need another value (`ExpertServerConfig`).
-* Benchmark results are not published yet.
+* The completeness tolerance (20% around the median of the previous partitions) and the content tolerance (a share of
+  rows changed since the previous partition halved against its median) suit the demo platform, where the first is
+  right only between 11% and 24% ([threshold sensitivity](bench/README.md#threshold-sensitivity)); other platforms
+  need their own values (`ExpertServerConfig`).
+* Rows are compared with the previous partition in the warehouse: on large tables this check is costly, and it
+  ignores the load metadata columns of the demo platform (`_loaded_at`, `_source_file`).
+* The server judges whether a dataset is on time, complete, run successfully and changed as usual, not what its
+  values are: a fault that rewrites values (identifiers, amounts) passes as healthy.
+* The blast radius follows the lineage: every high-criticality dataset downstream is listed, including those that read
+  an anomalous dataset without depending on the anomalous columns.
+* Benchmark results come from one demo platform, 12 scenarios and two small models; the raw servers see the days after
+  the scenario day while the expert server is pinned to it (see [`bench/README.md`](bench/README.md#caveats)).
 
 <p align="right">(<a href="#readme-top">↑</a>)</p>
 

@@ -22,7 +22,8 @@ description = '''
 Level 1. Returns the health of the latest partition of some datasets, dimension by dimension.
 
 Gives the facts behind get_overview: landing time against the deadline, row count against the median of the
-previous partitions, latest run. Use it to examine a few datasets, not to scan the platform.
+previous partitions, latest run, and, when those are fine, share of rows changed since the previous partition
+against its median. Use it to examine a few datasets, not to scan the platform.
 '''
 
 [tools.get_root_cause]
@@ -49,8 +50,8 @@ Level 2. Explains a run from its log: the main finding, the errors it raised, an
 The errors are the actual exceptions and error lines of the log, extracted whether or not a known pattern
 matches them.
 
-The log itself is never returned. With progressive unlocking, only the runs of datasets that a level 1
-answer flagged can be analyzed.
+The log itself is never returned. With progressive unlocking, only the runs of datasets that an earlier
+answer flagged as problematic can be analyzed.
 '''
 
 [tools.request_deeper_access]
@@ -61,7 +62,9 @@ Use it only when the funnel is not enough. It does not open raw access: a human 
 '''
 
 [next_step]
-stop = "Nothing to investigate: every dataset is on time, complete, and its last run succeeded. Stop here."
+stop = """\
+Nothing to investigate: every dataset is on time, complete, its content changed as it usually does, and its last run \
+succeeded. Stop here."""
 healthy_upstream = "{dataset} and its upstream are healthy. {stop}"
 root_cause = "Call get_root_cause on a problematic dataset to find where its anomalies start."
 upstream = """\
@@ -89,6 +92,9 @@ unexplained_error = "the run logged an error that no known pattern explains"
 not_landed = "not landed, {late} min past the {deadline:%H:%M} deadline"
 landed_late = "landed at {landed_at:%H:%M}, {late} min after the {deadline:%H:%M} deadline"
 row_count = "{rows} rows, {deviation:.0%} {direction} the median of the previous partitions ({median:.0f})"
+stale = """\
+{share:.0%} of the rows changed since the previous partition, against a median of {median:.0%} in the previous \
+partitions: the content stopped changing as it usually does"""
 not_run = "not run: the orchestrator held it back because a task upstream failed"
 failed_run = "attempt {attempt} failed, no retry succeeded"
 

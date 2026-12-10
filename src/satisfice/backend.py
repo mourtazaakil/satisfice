@@ -53,6 +53,14 @@ class Backend(Protocol):
         """Returns the partitions of a dataset, oldest first."""
         ...
 
+    def unchanged_shares(self, name: str) -> Mapping[date, float]:
+        """Returns how much of each recent partition of a dataset is a copy of the previous partition.
+
+        The share is that of the rows identical to a row of the previous partition, load metadata aside. A partition
+        with no rows, or without a previous partition, has no share.
+        """
+        ...
+
     def runs_for(self, name: str, ds: date) -> tuple[Run, ...]:
         """Returns the attempts to write the partition of a dataset for a day, oldest first."""
         ...

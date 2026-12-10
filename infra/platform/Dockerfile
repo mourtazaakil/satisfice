@@ -1,4 +1,4 @@
-FROM mirror.gcr.io/apache/airflow:2.10.5-python3.12
+FROM mirror.gcr.io/apache/airflow:2.10.5-python3.12@sha256:6499a680a93463846d3a6be980e85d601dc97b0d81e82eed9ef5e5cb9da31b79
 # build-certs/ may hold the CA bundle of a TLS-intercepting proxy (ca-bundle.crt); without it, the system trust store
 # is copied in its place. It stays in the image at /opt/build-certs, but only pip uses it: PIP_CERT is reset at the end
 USER root

@@ -1,7 +1,8 @@
 """The judgment of a data engineer, made deterministic: what is wrong with a dataset, and where it comes from.
 
-Health is computed from facts (landing times, row counts, run statuses) against the catalog (deadlines), never read
-from assertion results: assertions are evidence that can be wrong, as a check scheduled before its deadline is.
+Health is computed from facts (landing times, row counts, rows changed since the previous day, run statuses) against
+the catalog (deadlines), never read from assertion results: assertions are evidence that can be wrong, as a check
+scheduled before its deadline is.
 """
 
 from __future__ import annotations
@@ -19,9 +20,12 @@ from satisfice.model import AssertionStatus, Partition, Run, RunStatus
 from satisfice.server._texts import text
 
 SECONDS_PER_MINUTE: Final = 60
+MIN_CHANGING_SHARE: Final = 0.05
+"""Median share of changed rows under which a table barely changes: one quiet day says nothing, so it is not judged."""
 NOT_LANDED: Final = text("anomalies", "not_landed")
 LANDED_LATE: Final = text("anomalies", "landed_late")
 ROW_COUNT: Final = text("anomalies", "row_count")
+STALE: Final = text("anomalies", "stale")
 NOT_RUN: Final = text("anomalies", "not_run")
 FAILED_RUN: Final = text("anomalies", "failed_run")
 COMPLETED_SINCE: Final = text("false_alarms", "completed_since")
@@ -34,6 +38,7 @@ class Dimension(StrEnum):
 
     TIMELINESS = "timeliness"
     COMPLETENESS = "completeness"
+    CONTENT = "content"
     EXECUTION = "execution"
 
 
@@ -53,6 +58,8 @@ class Health:
     ds: date
     partition: Partition | None
     median_rows: float | None
+    changed_share: float | None
+    median_changed_share: float | None
     latest_run: Run | None
     anomalies: tuple[Anomaly, ...]
 
@@ -88,11 +95,14 @@ class Physician:
         backend: The platform to diagnose.
         completeness_tolerance: Largest deviation of the row count, above or below the median of the previous
             partitions and relative to it, that is not an anomaly; in ``[0, 1)``.
+        content_tolerance: Largest drop of the share of rows changed since the previous partition, below the median
+            of that share in the previous partitions and relative to it, that is not an anomaly; in ``[0, 1)``.
     """
 
-    def __init__(self, backend: Backend, *, completeness_tolerance: float) -> None:
+    def __init__(self, backend: Backend, *, completeness_tolerance: float, content_tolerance: float) -> None:
         self._backend = backend
         self._tolerance = completeness_tolerance
+        self._content_tolerance = content_tolerance
         self._cache: dict[str, Health] = {}
 
     def health(self, name: str) -> Health:
@@ -183,11 +193,21 @@ class Physician:
             *self._completeness(partition, median),
             *self._execution(latest_run),
         ]
+        share = median_share = None
+        if not anomalies and partition is not None and partition.row_count:
+            # Satisficing: rows are compared, the costliest check, only when nothing cheaper explains an alert.
+            changed = {day: 1 - unchanged for day, unchanged in backend.unchanged_shares(name).items()}
+            share = changed.get(ds)
+            earlier = [value for day, value in changed.items() if day < ds]
+            median_share = statistics.median(earlier) if earlier else None
+            anomalies += self._content(share, median_share)
         return Health(
             dataset=name,
             ds=ds,
             partition=partition,
             median_rows=median,
+            changed_share=share,
+            median_changed_share=median_share,
             latest_run=latest_run,
             anomalies=tuple(anomalies),
         )
@@ -219,6 +239,13 @@ class Physician:
             median=median,
         )
         return [Anomaly(dimension=Dimension.COMPLETENESS, finding=finding)]
+
+    def _content(self, share: float | None, median: float | None) -> list[Anomaly]:
+        if share is None or median is None or median < MIN_CHANGING_SHARE:
+            return []
+        if share >= (1 - self._content_tolerance) * median:
+            return []
+        return [Anomaly(dimension=Dimension.CONTENT, finding=STALE.format(share=share, median=median))]
 
     @staticmethod
     def _execution(run: Run | None) -> list[Anomaly]:

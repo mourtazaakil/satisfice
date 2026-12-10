@@ -1,0 +1,10 @@
+{
+ "scenario": "paused-wave",
+ "condition": "raw",
+ "model": "opencode-go/deepseek-v4.1-flash",
+ "opencode": "1.19.6",
+ "revision": "9d9ecd5",
+ "started": "2026-12-10T05:07:19+00:00",
+ "exit_code": 0,
+ "seconds": 408
+}
